@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+from difflib import SequenceMatcher
 from pathlib import Path
 import re
 import shutil
@@ -126,6 +127,20 @@ def _contiene_frase(texto_norm: str, frase: str) -> bool:
     return bool(re.search(rf"\b{re.escape(frase)}\b", texto_norm))
 
 
+def _token_parecido(token: str, texto_norm: str, umbral: float = 0.78) -> bool:
+    """Devuelve True si ``token`` coincide exacto o de forma aproximada con alguna palabra."""
+    if _contiene_frase(texto_norm, token):
+        return True
+    if len(token) < 4:
+        return False
+    for palabra in texto_norm.split():
+        if len(palabra) < 3 or abs(len(palabra) - len(token)) > 2:
+            continue
+        if SequenceMatcher(None, token, palabra).ratio() >= umbral:
+            return True
+    return False
+
+
 def _tokens_relevantes(texto_norm: str) -> list[str]:
     return [t for t in texto_norm.split() if len(t) > 1 and t not in _STOPWORDS]
 
@@ -161,7 +176,7 @@ def es_version_oficial(entry: dict, consulta_norm: str = "") -> tuple[bool, str]
 
     if entry.get("channel_is_verified") is True:
         tokens_canal = _tokens_relevantes(canal_norm)
-        coincide_artista = any(_contiene_frase(consulta_norm, tok) for tok in tokens_canal)
+        coincide_artista = any(_token_parecido(tok, consulta_norm) for tok in tokens_canal)
         dice_oficial = "official" in titulo_norm or "oficial" in titulo_norm
         if coincide_artista or dice_oficial:
             return True, "Canal verificado"
@@ -213,11 +228,11 @@ def puntuar_resultado(
         if en_titulo and en_consulta:
             bonus_version = max(bonus_version, 40.0)
 
-    # Exigir coincidencia mínima con lo que buscó el usuario (incluyendo el título, no solo el artista)
+    # Exigir coincidencia mínima con tolerancia a errores de ortografía
     tokens = _tokens_relevantes(consulta_norm)
     coincidencias = 0
     if tokens:
-        coincidencias = sum(1 for tok in tokens if _contiene_frase(combinado_norm, tok))
+        coincidencias = sum(1 for tok in tokens if _token_parecido(tok, combinado_norm))
         if len(tokens) >= 2 and coincidencias / len(tokens) < 0.5:
             return None
         if len(tokens) == 1 and coincidencias == 0:
@@ -225,11 +240,11 @@ def puntuar_resultado(
         # Palabras que no son del nombre del canal (ej. el nombre de la canción)
         tokens_cancion = [
             tok for tok in tokens
-            if not _contiene_frase(canal_norm, tok)
+            if not _token_parecido(tok, canal_norm)
             and not (pide_vivo and any(_contiene_frase(p, tok) for p in _PALABRAS_EN_VIVO))
         ]
         if tokens_cancion:
-            coincidencias_titulo = sum(1 for tok in tokens_cancion if _contiene_frase(titulo_norm, tok))
+            coincidencias_titulo = sum(1 for tok in tokens_cancion if _token_parecido(tok, titulo_norm))
             if coincidencias_titulo / len(tokens_cancion) < 0.5:
                 return None
 
