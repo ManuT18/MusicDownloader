@@ -5,8 +5,8 @@ Aplicación de escritorio para descargar y organizar música (MP3 320 kbps por d
 ## Estado actual
 
 - [x] **Paso 0:** Repo limpio y base mínima.
-- [ ] **Paso 1:** Descargar 1 sola canción (motor mínimo por consola).
-- [ ] **Paso 2:** Primera ventana mínima y moderna.
+- [x] **Paso 1:** Descargar 1 sola canción (motor mínimo por consola).
+- [ ] **Paso 2:** Primera ventana mínima y moderna (`pywebview`).
 - [ ] **Paso 3:** Cola de varias canciones con progreso.
 - [ ] **Paso 4:** Importar CSV y evitar repetidos.
 - [ ] **Paso 5:** Tags limpios, carátula y subgéneros en carpetas.
