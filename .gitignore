@@ -1,28 +1,21 @@
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-*.egg-info/
-dist/
-build/
 .venv/
 venv/
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
 
-# App runtime data
+# Builds
+dist/
+build/
+
+# Descargas y archivos temporales
 descargas/
-listas_csv/
-descargados.txt
-.tmp/
-*.tmp
 *.part
 *.ytdl
-settings.json
+.tmp/
 
-# OS / IDE
+# Sistema / Editor
 .DS_Store
 Thumbs.db
 .vscode/
