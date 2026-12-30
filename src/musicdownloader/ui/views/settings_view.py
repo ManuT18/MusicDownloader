@@ -1,4 +1,6 @@
-"""Settings and dependency diagnostics view."""
+# Copyright (C) 2026 ManuT18
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Simplified Ajustes view with essential options visible and advanced controls folded."""
 
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from musicdownloader import __version__
 from musicdownloader.core.config import AppConfig, DEFAULT_SUBGENRES, SUPPORTED_FORMATS
 from musicdownloader.core.models import DependencyStatus
 from musicdownloader.ui.theme import get_theme_colors
@@ -32,10 +35,11 @@ from musicdownloader.ui.workers import DependencyCheckWorker, UpdateYtDlpWorker,
 
 
 class SettingsView(QWidget):
-    """Application settings, performance tuning, subgenres editor, and dependency diagnostics."""
+    """Clean settings page with collapsible advanced options and update controls."""
 
     config_saved = Signal()
     dependencies_checked = Signal(list)
+    check_updates_requested = Signal()
     status_message = Signal(str)
 
     def __init__(self, config: AppConfig, parent=None) -> None:
@@ -59,35 +63,91 @@ class SettingsView(QWidget):
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         inner = QWidget()
         root = QVBoxLayout(inner)
-        root.setContentsMargins(20, 18, 20, 20)
+        root.setContentsMargins(24, 20, 24, 24)
         root.setSpacing(14)
 
-        title = QLabel("Configuración & Dependencias")
+        title = QLabel("Ajustes")
         title.setObjectName("SectionTitle")
-        subtitle = QLabel("Ajustá apariencia, formato, concurrencia (red vs FFmpeg), subgéneros y verificá FFmpeg, Deno y yt-dlp.")
+        subtitle = QLabel("Configurá lo básico. Las opciones técnicas quedan guardadas en 'Opciones avanzadas'.")
         subtitle.setObjectName("SectionSubtitle")
         root.addWidget(title)
         root.addWidget(subtitle)
 
-        # Appearance
-        appearance_box = QGroupBox("Apariencia")
-        appearance_form = QFormLayout(appearance_box)
+        # Essential settings
+        basic_box = QGroupBox("Esenciales")
+        basic_form = QFormLayout(basic_box)
+
         self.theme_combo = QComboBox()
         self.theme_combo.addItem("Oscuro (DJ Studio)", "dark")
         self.theme_combo.addItem("Claro (Daylight)", "light")
-        appearance_form.addRow("Tema visual:", self.theme_combo)
-        root.addWidget(appearance_box)
+        basic_form.addRow("Tema visual:", self.theme_combo)
 
-        # Paths
-        paths_box = QGroupBox("Rutas")
-        paths_form = QFormLayout(paths_box)
         out_row = QHBoxLayout()
         self.output_dir_input = QLineEdit()
         btn_out = QPushButton("Elegir...")
         btn_out.clicked.connect(self._browse_output)
         out_row.addWidget(self.output_dir_input, 1)
         out_row.addWidget(btn_out)
-        paths_form.addRow("Carpeta de descargas:", out_row)
+        basic_form.addRow("Carpeta de descargas:", out_row)
+
+        self.format_combo = QComboBox()
+        self.format_combo.addItems(list(SUPPORTED_FORMATS))
+        basic_form.addRow("Formato:", self.format_combo)
+
+        self.quality_combo = QComboBox()
+        self.quality_combo.addItem("320 kbps (CBR)", "320")
+        self.quality_combo.addItem("256 kbps (CBR)", "256")
+        self.quality_combo.addItem("192 kbps (CBR)", "192")
+        self.quality_combo.addItem("VBR 0 (variable)", "0")
+        basic_form.addRow("Calidad:", self.quality_combo)
+
+        self.dl_workers_spin = QSpinBox()
+        self.dl_workers_spin.setRange(1, 16)
+        basic_form.addRow("Descargas simultáneas:", self.dl_workers_spin)
+        root.addWidget(basic_box)
+
+        # Updates
+        upd_box = QGroupBox(f"Actualizaciones (v{__version__})")
+        upd_layout = QVBoxLayout(upd_box)
+        self.cb_auto_update = QCheckBox("Buscar actualizaciones automáticamente al abrir la app")
+        upd_btn_row = QHBoxLayout()
+        self.btn_check_app_update = QPushButton("Buscar actualización ahora")
+        self.btn_check_app_update.clicked.connect(self.check_updates_requested.emit)
+        upd_hint = QLabel("Se actualiza desde GitHub Releases (.exe) o con git pull (código) y reinicia sola.")
+        upd_hint.setObjectName("MutedLabel")
+        upd_hint.setWordWrap(True)
+        upd_btn_row.addWidget(self.btn_check_app_update)
+        upd_btn_row.addWidget(upd_hint, 1)
+        upd_layout.addWidget(self.cb_auto_update)
+        upd_layout.addLayout(upd_btn_row)
+        root.addWidget(upd_box)
+
+        # Save + Advanced toggle row
+        top_btns = QHBoxLayout()
+        self.btn_save = QPushButton("Guardar ajustes")
+        self.btn_save.setObjectName("PrimaryButton")
+        self.btn_save.setMinimumHeight(38)
+        self.btn_save.clicked.connect(self._save_settings)
+
+        self.btn_toggle_adv = QPushButton("Opciones avanzadas ▸")
+        self.btn_toggle_adv.setObjectName("SubtleButton")
+        self.btn_toggle_adv.setCheckable(True)
+        self.btn_toggle_adv.setMinimumHeight(38)
+        self.btn_toggle_adv.toggled.connect(self._toggle_advanced)
+
+        top_btns.addWidget(self.btn_save)
+        top_btns.addWidget(self.btn_toggle_adv)
+        top_btns.addStretch(1)
+        root.addLayout(top_btns)
+
+        # Collapsible advanced panel
+        self.advanced_widget = QWidget()
+        adv_layout = QVBoxLayout(self.advanced_widget)
+        adv_layout.setContentsMargins(0, 4, 0, 0)
+        adv_layout.setSpacing(12)
+
+        adv_box = QGroupBox("Rutas y motor de descarga")
+        adv_form = QFormLayout(adv_box)
 
         arch_row = QHBoxLayout()
         self.archive_input = QLineEdit()
@@ -96,7 +156,7 @@ class SettingsView(QWidget):
         btn_arch.clicked.connect(self._browse_archive)
         arch_row.addWidget(self.archive_input, 1)
         arch_row.addWidget(btn_arch)
-        paths_form.addRow("Historial (descargados.txt):", arch_row)
+        adv_form.addRow("Historial (descargados.txt):", arch_row)
 
         ff_row = QHBoxLayout()
         self.ffmpeg_input = QLineEdit()
@@ -105,89 +165,52 @@ class SettingsView(QWidget):
         btn_ff.clicked.connect(self._browse_ffmpeg)
         ff_row.addWidget(self.ffmpeg_input, 1)
         ff_row.addWidget(btn_ff)
-        paths_form.addRow("Ruta de FFmpeg (opcional):", ff_row)
+        adv_form.addRow("Ruta de FFmpeg:", ff_row)
 
         self.js_combo = QComboBox()
         self.js_combo.addItems(["Automático (deno/node)", "deno", "node"])
-        paths_form.addRow("Runtime JS para YouTube:", self.js_combo)
-        root.addWidget(paths_box)
-
-        # Audio & Performance
-        audio_box = QGroupBox("Audio y Rendimiento")
-        audio_form = QFormLayout(audio_box)
-
-        self.format_combo = QComboBox()
-        self.format_combo.addItems(list(SUPPORTED_FORMATS))
-        audio_form.addRow("Formato de salida:", self.format_combo)
-
-        self.quality_combo = QComboBox()
-        self.quality_combo.addItem("320 kbps (CBR)", "320")
-        self.quality_combo.addItem("256 kbps (CBR)", "256")
-        self.quality_combo.addItem("192 kbps (CBR)", "192")
-        self.quality_combo.addItem("VBR 0 (mejor calidad variable)", "0")
-        audio_form.addRow("Calidad:", self.quality_combo)
-
-        self.dl_workers_spin = QSpinBox()
-        self.dl_workers_spin.setRange(1, 16)
-        audio_form.addRow("Hilos de descarga (red):", self.dl_workers_spin)
+        adv_form.addRow("Runtime JS:", self.js_combo)
 
         self.ff_workers_spin = QSpinBox()
         self.ff_workers_spin.setRange(1, 16)
-        ff_hint_row = QHBoxLayout()
-        ff_hint_row.addWidget(self.ff_workers_spin)
-        ff_lbl = QLabel("Limita cuántas conversiones FFmpeg corren a la vez para no ahogar la CPU.")
-        ff_lbl.setObjectName("MutedLabel")
-        ff_hint_row.addWidget(ff_lbl, 1)
-        audio_form.addRow("Semáforo FFmpeg (CPU):", ff_hint_row)
+        adv_form.addRow("Semáforo FFmpeg (CPU):", self.ff_workers_spin)
 
         self.max_dur_spin = QSpinBox()
         self.max_dur_spin.setRange(1, 120)
         self.max_dur_spin.setSuffix(" min")
-        audio_form.addRow("Duración máx. por tema:", self.max_dur_spin)
+        adv_form.addRow("Duración máx. por tema:", self.max_dur_spin)
 
         self.candidates_spin = QSpinBox()
         self.candidates_spin.setRange(1, 10)
-        audio_form.addRow("Candidatos a evaluar (elige el mejor 1):", self.candidates_spin)
+        adv_form.addRow("Candidatos a evaluar:", self.candidates_spin)
 
         self.min_size_spin = QSpinBox()
         self.min_size_spin.setRange(10, 5000)
         self.min_size_spin.setSuffix(" KB")
-        audio_form.addRow("Tamaño mín. válido:", self.min_size_spin)
+        adv_form.addRow("Tamaño mín. válido:", self.min_size_spin)
 
-        self.cb_cover = QCheckBox("Incrustar carátula en cada archivo descargado")
-        self.cb_clean = QCheckBox("Limpiar títulos/artistas al guardar tags (quita Video Oficial, HD, etc.)")
-        self.cb_retry = QCheckBox("Reintento automático de errores temporales (HTTP 403) con menos hilos")
-        audio_form.addRow("", self.cb_cover)
-        audio_form.addRow("", self.cb_clean)
-        audio_form.addRow("", self.cb_retry)
-        root.addWidget(audio_box)
+        self.cb_cover = QCheckBox("Incrustar carátula en cada archivo")
+        self.cb_clean = QCheckBox("Limpiar títulos/artistas al guardar tags")
+        self.cb_retry = QCheckBox("Reintento automático de errores HTTP 403")
+        adv_form.addRow("", self.cb_cover)
+        adv_form.addRow("", self.cb_clean)
+        adv_form.addRow("", self.cb_retry)
+        adv_layout.addWidget(adv_box)
 
-        # Subgenres editor
         genres_box = QGroupBox("Subgéneros personalizados (uno por línea)")
         genres_layout = QVBoxLayout(genres_box)
         self.genres_edit = QPlainTextEdit()
-        self.genres_edit.setFixedHeight(140)
-        genres_btns = QHBoxLayout()
-        btn_reset_genres = QPushButton("Restaurar subgéneros por defecto")
+        self.genres_edit.setFixedHeight(130)
+        btn_reset_genres = QPushButton("Restaurar por defecto")
         btn_reset_genres.clicked.connect(lambda: self.genres_edit.setPlainText("\n".join(DEFAULT_SUBGENRES)))
-        genres_btns.addWidget(btn_reset_genres)
-        genres_btns.addStretch(1)
+        g_btns = QHBoxLayout()
+        g_btns.addWidget(btn_reset_genres)
+        g_btns.addStretch(1)
         genres_layout.addWidget(self.genres_edit)
-        genres_layout.addLayout(genres_btns)
-        root.addWidget(genres_box)
+        genres_layout.addLayout(g_btns)
+        adv_layout.addWidget(genres_box)
 
-        # Save button
-        save_row = QHBoxLayout()
-        self.btn_save = QPushButton("Guardar configuración")
-        self.btn_save.setObjectName("PrimaryButton")
-        self.btn_save.setMinimumHeight(38)
-        self.btn_save.clicked.connect(self._save_settings)
-        save_row.addWidget(self.btn_save)
-        save_row.addStretch(1)
-        root.addLayout(save_row)
-
-        # Dependencies section
-        dep_box = QGroupBox("Diagnóstico de dependencias")
+        dep_box = QGroupBox("Dependencias del sistema")
         dep_layout = QVBoxLayout(dep_box)
         dep_bar = QHBoxLayout()
         self.btn_check_deps = QPushButton("Comprobar ahora")
@@ -201,8 +224,8 @@ class SettingsView(QWidget):
 
         self.dep_table = QTableWidget(0, 4)
         self.dep_table.setAlternatingRowColors(True)
-        self.dep_table.setMinimumHeight(210)
-        self.dep_table.setHorizontalHeaderLabels(["Componente", "Estado", "Versión / Ruta", "Comando de instalación"])
+        self.dep_table.setMinimumHeight(195)
+        self.dep_table.setHorizontalHeaderLabels(["Componente", "Estado", "Versión / Ruta", "Instalación"])
         dh = self.dep_table.horizontalHeader()
         dh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         dh.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
@@ -210,10 +233,18 @@ class SettingsView(QWidget):
         dh.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         self.dep_table.verticalHeader().setVisible(False)
         dep_layout.addWidget(self.dep_table)
-        root.addWidget(dep_box)
+        adv_layout.addWidget(dep_box)
+
+        self.advanced_widget.setVisible(False)
+        root.addWidget(self.advanced_widget)
+        root.addStretch(1)
 
         scroll.setWidget(inner)
         outer.addWidget(scroll)
+
+    def _toggle_advanced(self, checked: bool) -> None:
+        self.advanced_widget.setVisible(checked)
+        self.btn_toggle_adv.setText("Ocultar avanzadas ▾" if checked else "Opciones avanzadas ▸")
 
     def _load_values(self) -> None:
         c = self.config
@@ -234,6 +265,7 @@ class SettingsView(QWidget):
         self.cb_cover.setChecked(c.embed_thumbnail)
         self.cb_clean.setChecked(c.clean_tags_on_download)
         self.cb_retry.setChecked(c.auto_retry_failed)
+        self.cb_auto_update.setChecked(c.auto_check_updates)
         self.genres_edit.setPlainText("\n".join(c.subgenres))
 
     def sync_theme_selector(self, theme: str) -> None:
@@ -288,12 +320,13 @@ class SettingsView(QWidget):
         self.config.embed_thumbnail = self.cb_cover.isChecked()
         self.config.clean_tags_on_download = self.cb_clean.isChecked()
         self.config.auto_retry_failed = self.cb_retry.isChecked()
+        self.config.auto_check_updates = self.cb_auto_update.isChecked()
         subgenres = [line.strip() for line in self.genres_edit.toPlainText().splitlines() if line.strip()]
         if subgenres:
             self.config.subgenres = subgenres
         path = self.config.save()
         self.config_saved.emit()
-        self.status_message.emit(f"Configuración guardada en {path}")
+        self.status_message.emit(f"Ajustes guardados en {path}")
 
     def check_dependencies_async(self) -> None:
         if self._dep_thread is not None:

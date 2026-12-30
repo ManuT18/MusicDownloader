@@ -404,6 +404,53 @@ QMenu::item:selected {
     background-color: #0284c7;
     color: #ffffff;
 }
+
+/* Simplified 3-view helpers */
+QFrame#InfoBanner {
+    background-color: #0c2a3f;
+    border: 1px solid #0284c7;
+    border-radius: 8px;
+}
+
+QFrame#InfoBanner QLabel {
+    color: #bae6fd;
+    font-weight: 500;
+}
+
+QLabel#StepBadge {
+    background-color: #0284c7;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    border-radius: 10px;
+    padding: 2px 8px;
+}
+
+QLabel#StepTitle {
+    font-size: 13px;
+    font-weight: 700;
+    color: #e2e8f0;
+}
+
+QLabel#EmptyState {
+    color: #64748b;
+    font-size: 13px;
+    padding: 18px;
+}
+
+QPushButton#SubtleButton {
+    background-color: transparent;
+    border: 1px solid #2b3347;
+    color: #9aa5bc;
+    font-weight: 600;
+    font-size: 12px;
+    padding: 5px 10px;
+}
+
+QPushButton#SubtleButton:hover {
+    background-color: #1c212e;
+    color: #e6e9f0;
+}
 """
 
 LIGHT_STYLESHEET = """
@@ -789,6 +836,53 @@ QMenu::item {
 QMenu::item:selected {
     background-color: #0284c7;
     color: #ffffff;
+}
+
+/* Simplified 3-view helpers */
+QFrame#InfoBanner {
+    background-color: #e0f2fe;
+    border: 1px solid #0284c7;
+    border-radius: 8px;
+}
+
+QFrame#InfoBanner QLabel {
+    color: #075985;
+    font-weight: 500;
+}
+
+QLabel#StepBadge {
+    background-color: #0284c7;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    border-radius: 10px;
+    padding: 2px 8px;
+}
+
+QLabel#StepTitle {
+    font-size: 13px;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+QLabel#EmptyState {
+    color: #64748b;
+    font-size: 13px;
+    padding: 18px;
+}
+
+QPushButton#SubtleButton {
+    background-color: transparent;
+    border: 1px solid #cbd5e1;
+    color: #475569;
+    font-weight: 600;
+    font-size: 12px;
+    padding: 5px 10px;
+}
+
+QPushButton#SubtleButton:hover {
+    background-color: #f1f5f9;
+    color: #0f172a;
 }
 """
 

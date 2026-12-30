@@ -113,6 +113,33 @@ class UpdateYtDlpWorker(QObject):
         self.finished.emit(ok, msg)
 
 
+class UpdateCheckWorker(QObject):
+    """Checks for app updates via GitHub Releases (.exe) or git origin/main."""
+
+    finished = Signal(object)  # UpdateInfo
+
+    def run(self) -> None:
+        from musicdownloader.core.updater import check_for_updates
+
+        self.finished.emit(check_for_updates())
+
+
+class ApplyUpdateWorker(QObject):
+    """Downloads and applies a pending update in the background."""
+
+    finished = Signal(bool, bool, str)  # (success, needs_restart, message)
+
+    def __init__(self, info) -> None:
+        super().__init__()
+        self.info = info
+
+    def run(self) -> None:
+        from musicdownloader.core.updater import apply_update
+
+        ok, needs_restart, msg = apply_update(self.info)
+        self.finished.emit(ok, needs_restart, msg)
+
+
 def start_worker(worker: QObject, parent: QObject | None = None) -> tuple[QThread, QObject]:
     """Utility to move a QObject worker onto a managed QThread and start it."""
     thread = QThread(parent)

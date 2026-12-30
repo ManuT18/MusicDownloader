@@ -83,6 +83,7 @@ class AppConfig:
     last_csv_dir: str = ""
     rekordbox_export_dir: str = ""
     theme: str = "dark"
+    auto_check_updates: bool = True
 
     def resolved_archive_path(self) -> Path:
         if self.archive_file.strip():

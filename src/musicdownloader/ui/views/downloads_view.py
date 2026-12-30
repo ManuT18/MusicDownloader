@@ -1,26 +1,29 @@
-"""Downloads queue view with CSV/text/URL import, editable queue, progress, and live logs."""
+# Copyright (C) 2026 ManuT18
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Simplified guided download view: 1. Add tracks -> 2. Download -> 3. Go to rekordbox."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
-    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -36,7 +39,6 @@ from musicdownloader.core.csv_io import (
 from musicdownloader.core.library import suggest_subgenre
 from musicdownloader.core.models import DownloadStatus, TrackItem
 from musicdownloader.ui.theme import get_theme_colors
-from musicdownloader.ui.widgets.stat_card import StatCard
 from musicdownloader.ui.workers import DownloadWorker, ExpandUrlWorker, start_worker
 
 
@@ -61,11 +63,11 @@ class PasteListDialog(QDialog):
     def __init__(self, subgenres: list[str], parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Pegar lista de canciones o URLs")
-        self.resize(560, 380)
+        self.resize(520, 360)
 
         layout = QVBoxLayout(self)
         hint = QLabel(
-            "Pegá una canción o URL por línea. Formatos soportados:\n"
+            "Pegá una canción o link por línea:\n"
             "• Artista - Canción\n"
             "• Artista - Canción | Subgénero\n"
             "• https://www.youtube.com/watch?v=..."
@@ -91,30 +93,32 @@ class PasteListDialog(QDialog):
         )
         layout.addWidget(self.text_edit, 1)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Agregar a la cola")
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Agregar")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
     def get_tracks(self) -> list[TrackItem]:
-        return parse_text_list(self.text_edit.toPlainText(), self.genre_combo.currentText().strip() or "Sin Clasificar")
+        genre = self.genre_combo.currentText().strip() or "Sin Clasificar"
+        return parse_text_list(self.text_edit.toPlainText(), genre)
 
 
 class DownloadsView(QWidget):
-    """Main queue management and download execution page."""
+    """Clean, step-guided queue and downloader view."""
 
     status_message = Signal(str)
     downloads_completed = Signal()
+    go_to_library = Signal()
 
     COL_ARTIST = 0
     COL_TITLE = 1
     COL_GENRE = 2
-    COL_SOURCE = 3
-    COL_STATUS = 4
-    COL_PROGRESS = 5
-    COL_DETAIL = 6
+    COL_STATUS = 3
+    COL_PROGRESS = 4
 
     def __init__(self, config: AppConfig, parent=None) -> None:
         super().__init__(parent)
@@ -129,176 +133,169 @@ class DownloadsView(QWidget):
 
         self.setAcceptDrops(True)
         self._build_ui()
-        self._refresh_stats()
+        self._refresh_summary()
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 18, 20, 14)
-        root.setSpacing(12)
+        root.setContentsMargins(24, 20, 24, 16)
+        root.setSpacing(14)
 
         # Header
-        header_row = QHBoxLayout()
-        title_box = QVBoxLayout()
-        title_box.setSpacing(2)
-        title = QLabel("Cola de Descargas")
+        hdr = QHBoxLayout()
+        hdr_text = QVBoxLayout()
+        hdr_text.setSpacing(2)
+        title = QLabel("Descargar música")
         title.setObjectName("SectionTitle")
-        subtitle = QLabel("Arrastrá archivos CSV aquí o importá listas de YouTube para bajar, limpiar y etiquetar automáticamente.")
+        subtitle = QLabel("Agregá tus temas, descargalos en lote y llevalos listos a rekordbox.")
         subtitle.setObjectName("SectionSubtitle")
-        title_box.addWidget(title)
-        title_box.addWidget(subtitle)
-        header_row.addLayout(title_box, 1)
+        hdr_text.addWidget(title)
+        hdr_text.addWidget(subtitle)
+        hdr.addLayout(hdr_text, 1)
 
         self.skip_dups_cb = QCheckBox("Omitir repetidos")
         self.skip_dups_cb.setChecked(True)
-        self.skip_dups_cb.setToolTip("Compara contra descargados.txt, nombres de archivo y tags existentes en tu carpeta de descargas.")
-        header_row.addWidget(self.skip_dups_cb)
-        root.addLayout(header_row)
+        self.skip_dups_cb.setToolTip("Evita volver a bajar canciones que ya existen en tu carpeta o historial.")
+        hdr.addWidget(self.skip_dups_cb)
+        root.addLayout(hdr)
 
-        # Stat cards
-        stats_row = QHBoxLayout()
-        stats_row.setSpacing(10)
-        self.card_total = StatCard("En cola", "0", "#38bdf8")
-        self.card_done = StatCard("Completadas", "0", "#10b981")
-        self.card_skipped = StatCard("Omitidas", "0", "#a78bfa")
-        self.card_failed = StatCard("Errores", "0", "#f43f5e")
-        stats_row.addWidget(self.card_total)
-        stats_row.addWidget(self.card_done)
-        stats_row.addWidget(self.card_skipped)
-        stats_row.addWidget(self.card_failed)
-        root.addLayout(stats_row)
+        # Step 1: Add songs card
+        step1 = QFrame()
+        step1.setObjectName("Card")
+        s1_layout = QVBoxLayout(step1)
+        s1_layout.setContentsMargins(16, 12, 16, 12)
+        s1_layout.setSpacing(10)
 
-        # Toolbar: import / edit
-        import_bar = QHBoxLayout()
-        import_bar.setSpacing(8)
-        self.btn_import_csv = QPushButton("Importar CSV(s)")
+        s1_hdr = QHBoxLayout()
+        b1 = QLabel("1")
+        b1.setObjectName("StepBadge")
+        b1.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        t1 = QLabel("Agregá canciones (CSV, texto o link de YouTube)")
+        t1.setObjectName("StepTitle")
+        s1_hdr.addWidget(b1)
+        s1_hdr.addWidget(t1)
+        s1_hdr.addStretch(1)
+        self.btn_import_csv = QPushButton("Importar CSV")
         self.btn_import_csv.clicked.connect(self._import_csvs)
         self.btn_paste = QPushButton("Pegar lista")
         self.btn_paste.clicked.connect(self._paste_list)
-        self.btn_export_csv = QPushButton("Exportar CSV")
-        self.btn_export_csv.clicked.connect(self._export_csv)
-        self.btn_autoclassify = QPushButton("Auto-clasificar géneros")
-        self.btn_autoclassify.clicked.connect(self._autoclassify_queue)
-        self.btn_remove_sel = QPushButton("Quitar seleccionadas")
-        self.btn_remove_sel.clicked.connect(self._remove_selected)
-        self.btn_clear_done = QPushButton("Limpiar listas")
-        self.btn_clear_done.clicked.connect(self._clear_finished)
+        s1_hdr.addWidget(self.btn_import_csv)
+        s1_hdr.addWidget(self.btn_paste)
+        s1_layout.addLayout(s1_hdr)
 
-        for btn in (
-            self.btn_import_csv,
-            self.btn_paste,
-            self.btn_export_csv,
-            self.btn_autoclassify,
-            self.btn_remove_sel,
-            self.btn_clear_done,
-        ):
-            import_bar.addWidget(btn)
-        import_bar.addStretch(1)
-        root.addLayout(import_bar)
-
-        # URL / playlist quick bar
-        url_bar = QHBoxLayout()
-        url_bar.setSpacing(8)
+        url_row = QHBoxLayout()
+        url_row.setSpacing(8)
         self.url_input = QLineEdit()
-        self.url_input.setPlaceholderText("Pegá una URL de video o playlist de YouTube...")
+        self.url_input.setPlaceholderText("Pegá una URL de video o playlist de YouTube y apretá Enter...")
         self.url_input.returnPressed.connect(self._add_url)
         self.url_genre_combo = QComboBox()
         self.url_genre_combo.setEditable(True)
-        self.url_genre_combo.setMinimumWidth(180)
+        self.url_genre_combo.setMinimumWidth(165)
         self.url_genre_combo.addItems(self.config.subgenres)
         if "Sin Clasificar" in self.config.subgenres:
             self.url_genre_combo.setCurrentText("Sin Clasificar")
-        self.btn_add_url = QPushButton("Agregar URL / Playlist")
+        self.btn_add_url = QPushButton("Agregar link")
         self.btn_add_url.clicked.connect(self._add_url)
-        url_bar.addWidget(self.url_input, 1)
-        url_bar.addWidget(self.url_genre_combo)
-        url_bar.addWidget(self.btn_add_url)
-        root.addLayout(url_bar)
+        url_row.addWidget(self.url_input, 1)
+        url_row.addWidget(self.url_genre_combo)
+        url_row.addWidget(self.btn_add_url)
+        s1_layout.addLayout(url_row)
+        root.addWidget(step1)
 
-        # Splitter with table and log drawer
-        splitter = QSplitter(Qt.Orientation.Vertical)
+        # Step 2: Queue header
+        s2_hdr = QHBoxLayout()
+        b2 = QLabel("2")
+        b2.setObjectName("StepBadge")
+        b2.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        t2 = QLabel("Revisá tu cola y descargá")
+        t2.setObjectName("StepTitle")
+        self.summary_label = QLabel("")
+        self.summary_label.setObjectName("MutedLabel")
 
-        self.table = QTableWidget(0, 7)
+        self.btn_more = QPushButton("Más ▾")
+        self.btn_more.setObjectName("SubtleButton")
+        more_menu = QMenu(self)
+        more_menu.addAction("Auto-clasificar géneros", self._autoclassify_queue)
+        more_menu.addAction("Exportar cola a CSV", self._export_csv)
+        more_menu.addSeparator()
+        more_menu.addAction("Quitar seleccionadas", self._remove_selected)
+        more_menu.addAction("Limpiar completadas", self._clear_finished)
+        self.btn_more.setMenu(more_menu)
+
+        s2_hdr.addWidget(b2)
+        s2_hdr.addWidget(t2)
+        s2_hdr.addSpacing(8)
+        s2_hdr.addWidget(self.summary_label)
+        s2_hdr.addStretch(1)
+        s2_hdr.addWidget(self.btn_more)
+        root.addLayout(s2_hdr)
+
+        # Empty state + Queue table
+        self.empty_label = QLabel(
+            "Todavía no hay canciones en la cola.\n"
+            "Arrastrá un archivo .csv acá, pegá una lista o agregá un link de YouTube arriba."
+        )
+        self.empty_label.setObjectName("EmptyState")
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.empty_label)
+
+        self.table = QTableWidget(0, 5)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.ExtendedSelection)
         self.table.setHorizontalHeaderLabels([
             "Artista",
-            "Canción / Título",
+            "Canción",
             "Subgénero",
-            "Origen",
             "Estado",
             "Progreso",
-            "Detalle",
         ])
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(self.COL_ARTIST, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(self.COL_TITLE, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(self.COL_GENRE, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(self.COL_SOURCE, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(self.COL_STATUS, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(self.COL_PROGRESS, QHeaderView.ResizeMode.Fixed)
-        header.setSectionResizeMode(self.COL_DETAIL, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(self.COL_ARTIST, 175)
-        self.table.setColumnWidth(self.COL_GENRE, 175)
-        self.table.setColumnWidth(self.COL_PROGRESS, 130)
-        self.table.setColumnWidth(self.COL_DETAIL, 210)
+        self.table.setColumnWidth(self.COL_ARTIST, 190)
+        self.table.setColumnWidth(self.COL_GENRE, 185)
+        self.table.setColumnWidth(self.COL_PROGRESS, 150)
         self.table.verticalHeader().setVisible(False)
         self.table.itemChanged.connect(self._on_item_edited)
-        splitter.addWidget(self.table)
+        self.table.setVisible(False)
+        root.addWidget(self.table, 1)
 
-        log_container = QWidget()
-        log_layout = QVBoxLayout(log_container)
-        log_layout.setContentsMargins(0, 4, 0, 0)
-        log_layout.setSpacing(4)
-        log_hdr = QHBoxLayout()
-        log_lbl = QLabel("Registro de actividad")
-        log_lbl.setObjectName("MutedLabel")
-        btn_clear_log = QPushButton("Limpiar log")
-        btn_clear_log.setFixedHeight(26)
-        btn_clear_log.clicked.connect(lambda: self.log_view.clear())
-        log_hdr.addWidget(log_lbl)
-        log_hdr.addStretch(1)
-        log_hdr.addWidget(btn_clear_log)
-        self.log_view = QPlainTextEdit()
-        self.log_view.setReadOnly(True)
-        self.log_view.setMaximumBlockCount(1000)
-        self.log_view.setStyleSheet('font-family: "Consolas", "Cascadia Mono", monospace; font-size: 12px;')
-        log_layout.addLayout(log_hdr)
-        log_layout.addWidget(self.log_view, 1)
-        splitter.addWidget(log_container)
-
-        splitter.setStretchFactor(0, 4)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([420, 130])
-        root.addWidget(splitter, 1)
-
-        # Execution controls footer
+        # Action bar (primary CTA + optional pause/cancel/retry)
         ctrl_bar = QHBoxLayout()
         ctrl_bar.setSpacing(10)
 
         self.btn_start = QPushButton("Iniciar descargas")
         self.btn_start.setObjectName("PrimaryButton")
-        self.btn_start.setMinimumHeight(38)
+        self.btn_start.setMinimumHeight(40)
         self.btn_start.clicked.connect(self._start_downloads)
 
         self.btn_pause = QPushButton("Pausar")
-        self.btn_pause.setMinimumHeight(38)
-        self.btn_pause.setEnabled(False)
+        self.btn_pause.setMinimumHeight(40)
+        self.btn_pause.setVisible(False)
         self.btn_pause.clicked.connect(self._toggle_pause)
 
         self.btn_cancel = QPushButton("Cancelar")
         self.btn_cancel.setObjectName("DangerButton")
-        self.btn_cancel.setMinimumHeight(38)
-        self.btn_cancel.setEnabled(False)
+        self.btn_cancel.setMinimumHeight(40)
+        self.btn_cancel.setVisible(False)
         self.btn_cancel.clicked.connect(self._cancel_downloads)
 
-        self.btn_retry = QPushButton("Reintentar fallidas")
-        self.btn_retry.setMinimumHeight(38)
+        self.btn_retry = QPushButton("Reintentar errores")
+        self.btn_retry.setMinimumHeight(40)
+        self.btn_retry.setVisible(False)
         self.btn_retry.clicked.connect(self._retry_failed)
 
         self.format_badge = QLabel()
         self.format_badge.setObjectName("MutedLabel")
         self.refresh_format_badge()
+
+        self.btn_toggle_log = QPushButton("Ver registro ▸")
+        self.btn_toggle_log.setObjectName("SubtleButton")
+        self.btn_toggle_log.setCheckable(True)
+        self.btn_toggle_log.toggled.connect(self._toggle_log)
 
         ctrl_bar.addWidget(self.btn_start)
         ctrl_bar.addWidget(self.btn_pause)
@@ -306,15 +303,53 @@ class DownloadsView(QWidget):
         ctrl_bar.addWidget(self.btn_retry)
         ctrl_bar.addStretch(1)
         ctrl_bar.addWidget(self.format_badge)
+        ctrl_bar.addWidget(self.btn_toggle_log)
         root.addLayout(ctrl_bar)
+
+        # Collapsible technical log (hidden by default)
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMaximumBlockCount(1000)
+        self.log_view.setFixedHeight(130)
+        self.log_view.setStyleSheet('font-family: "Consolas", "Cascadia Mono", monospace; font-size: 12px;')
+        self.log_view.setVisible(False)
+        root.addWidget(self.log_view)
+
+        # Step 3: Next-step bar (shown after downloads finish)
+        self.done_bar = QFrame()
+        self.done_bar.setObjectName("Card")
+        db_layout = QHBoxLayout(self.done_bar)
+        db_layout.setContentsMargins(14, 10, 14, 10)
+        db_layout.setSpacing(10)
+        b3 = QLabel("3")
+        b3.setObjectName("StepBadge")
+        b3.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.done_label = QLabel("¡Descargas listas! Ahora podés revisar tags o exportar a rekordbox.")
+        self.done_label.setObjectName("StepTitle")
+        btn_open_dir = QPushButton("Abrir carpeta")
+        btn_open_dir.clicked.connect(self._open_output_dir)
+        btn_go_lib = QPushButton("Ir a Mi Música →")
+        btn_go_lib.setObjectName("SuccessButton")
+        btn_go_lib.clicked.connect(self.go_to_library.emit)
+        db_layout.addWidget(b3)
+        db_layout.addWidget(self.done_label, 1)
+        db_layout.addWidget(btn_open_dir)
+        db_layout.addWidget(btn_go_lib)
+        self.done_bar.setVisible(False)
+        root.addWidget(self.done_bar)
+
+    def _toggle_log(self, checked: bool) -> None:
+        self.log_view.setVisible(checked)
+        self.btn_toggle_log.setText("Ocultar registro ▾" if checked else "Ver registro ▸")
+
+    def _open_output_dir(self) -> None:
+        folder = Path(self.config.output_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def refresh_format_badge(self) -> None:
         q = "VBR 0" if self.config.audio_quality == "0" else f"{self.config.audio_quality} kbps"
-        self.format_badge.setText(
-            f"{self.config.audio_format.upper()} ({q}) · "
-            f"{self.config.max_download_workers} hilos red / {self.config.max_ffmpeg_workers} FFmpeg"
-        )
-        # Keep URL genre combo updated
+        self.format_badge.setText(f"{self.config.audio_format.upper()} {q} · {self.config.max_download_workers} hilos")
         cur = self.url_genre_combo.currentText()
         self.url_genre_combo.blockSignals(True)
         self.url_genre_combo.clear()
@@ -366,7 +401,7 @@ class DownloadsView(QWidget):
             self.add_tracks(added)
             self.status_message.emit(f"Se agregaron {len(added)} canciones a la cola.")
         else:
-            QMessageBox.information(self, "Sin temas", "No se encontraron canciones válidas en los archivos seleccionados.")
+            QMessageBox.information(self, "Sin temas", "No se encontraron canciones válidas en los archivos elegidos.")
 
     def _paste_list(self) -> None:
         dlg = PasteListDialog(self.config.subgenres, self)
@@ -381,10 +416,10 @@ class DownloadsView(QWidget):
         if not url:
             return
         if not (url.startswith("http://") or url.startswith("https://")):
-            QMessageBox.warning(self, "URL inválida", "Pegá una URL que empiece con https:// o http://")
+            QMessageBox.warning(self, "URL inválida", "Pegá un link que empiece con https:// o http://")
             return
         if self._url_thread is not None:
-            self.status_message.emit("Ya se está leyendo una URL, esperá un segundo...")
+            self.status_message.emit("Ya se está leyendo un link, esperá un segundo...")
             return
 
         genre = self.url_genre_combo.currentText().strip() or "Sin Clasificar"
@@ -400,17 +435,17 @@ class DownloadsView(QWidget):
         self._url_thread = None
         self._url_worker = None
         self.btn_add_url.setEnabled(True)
-        self.btn_add_url.setText("Agregar URL / Playlist")
+        self.btn_add_url.setText("Agregar link")
         if error:
             self.append_log(f"Error al leer URL: {error}")
-            QMessageBox.warning(self, "Error leyendo URL", error)
+            QMessageBox.warning(self, "Error leyendo link", error)
             return
         if not tracks:
-            self.append_log("No se encontraron videos en esa URL.")
+            self.append_log("No se encontraron videos en ese link.")
             return
         self.url_input.clear()
         self.add_tracks(tracks)
-        self.append_log(f"URL agregada: {len(tracks)} tema(s) añadidos a la cola.")
+        self.append_log(f"Link agregado: {len(tracks)} tema(s).")
 
     def add_tracks(self, items: list[TrackItem]) -> None:
         self._updating_table = True
@@ -423,40 +458,30 @@ class DownloadsView(QWidget):
                 self._populate_row(row, item)
         finally:
             self._updating_table = False
-        self._refresh_stats()
+        self._refresh_summary()
 
     def _populate_row(self, row: int, item: TrackItem) -> None:
         artist_cell = QTableWidgetItem(item.artist)
         artist_cell.setData(Qt.ItemDataRole.UserRole, item.id)
-        title_cell = QTableWidgetItem(item.title)
+        title_cell = QTableWidgetItem(item.title or item.url)
         genre_cell = QTableWidgetItem(item.genre)
-
-        src_cell = QTableWidgetItem("URL" if item.url else "Búsqueda")
-        src_cell.setFlags(src_cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
-        src_cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
 
         status_cell = QTableWidgetItem(item.status.value.capitalize())
         status_cell.setFlags(status_cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
         status_cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         status_cell.setForeground(_status_color(item.status, self.config.theme))
+        if item.message:
+            status_cell.setToolTip(item.message)
 
         bar = QProgressBar()
         bar.setRange(0, 100)
         bar.setValue(int(round(item.progress)))
 
-        detail_text = item.message
-        if item.speed:
-            detail_text = f"{item.speed} · ETA {item.eta}" if item.eta else item.speed
-        detail_cell = QTableWidgetItem(detail_text)
-        detail_cell.setFlags(detail_cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
-
         self.table.setItem(row, self.COL_ARTIST, artist_cell)
         self.table.setItem(row, self.COL_TITLE, title_cell)
         self.table.setItem(row, self.COL_GENRE, genre_cell)
-        self.table.setItem(row, self.COL_SOURCE, src_cell)
         self.table.setItem(row, self.COL_STATUS, status_cell)
         self.table.setCellWidget(row, self.COL_PROGRESS, bar)
-        self.table.setItem(row, self.COL_DETAIL, detail_cell)
 
     def _update_row(self, item: TrackItem) -> None:
         row = self._row_by_id.get(item.id)
@@ -465,24 +490,23 @@ class DownloadsView(QWidget):
         self._updating_table = True
         try:
             self.table.item(row, self.COL_ARTIST).setText(item.artist)
-            self.table.item(row, self.COL_TITLE).setText(item.title)
+            self.table.item(row, self.COL_TITLE).setText(item.title or item.url)
             self.table.item(row, self.COL_GENRE).setText(item.genre)
 
             status_item = self.table.item(row, self.COL_STATUS)
-            status_item.setText(item.status.value.capitalize())
+            label = item.status.value.capitalize()
+            if item.status == DownloadStatus.DOWNLOADING and item.eta:
+                label = f"Bajando ({item.eta})"
+            status_item.setText(label)
             status_item.setForeground(_status_color(item.status, self.config.theme))
+            status_item.setToolTip(item.message or "")
 
             bar = self.table.cellWidget(row, self.COL_PROGRESS)
             if isinstance(bar, QProgressBar):
                 bar.setValue(int(round(item.progress)))
-
-            detail_text = item.message
-            if item.status == DownloadStatus.DOWNLOADING and item.speed:
-                detail_text = f"{item.speed} · ETA {item.eta}" if item.eta else item.speed
-            self.table.item(row, self.COL_DETAIL).setText(detail_text)
         finally:
             self._updating_table = False
-        self._refresh_stats()
+        self._refresh_summary()
 
     def _on_item_edited(self, cell: QTableWidgetItem) -> None:
         if self._updating_table:
@@ -511,6 +535,7 @@ class DownloadsView(QWidget):
         finally:
             self._updating_table = False
         self.append_log(f"Auto-clasificación aplicada: {changed} subgénero(s) actualizados.")
+        self.status_message.emit(f"Auto-clasificación: {changed} género(s) actualizados.")
 
     def _export_csv(self) -> None:
         if not self.tracks:
@@ -528,7 +553,7 @@ class DownloadsView(QWidget):
 
     def _remove_selected(self) -> None:
         if self._dl_thread is not None:
-            QMessageBox.information(self, "Descarga activa", "Cancelá o esperá a que termine el lote antes de quitar filas.")
+            QMessageBox.information(self, "Descarga activa", "Esperá o cancelá antes de quitar filas.")
             return
         rows = sorted({idx.row() for idx in self.table.selectedIndexes()}, reverse=True)
         for r in rows:
@@ -556,16 +581,32 @@ class DownloadsView(QWidget):
                 self._populate_row(row, item)
         finally:
             self._updating_table = False
-        self._refresh_stats()
+        self._refresh_summary()
 
-    def _refresh_stats(self) -> None:
+    def _refresh_summary(self) -> None:
+        total = len(self.tracks)
+        has_items = total > 0
+        self.empty_label.setVisible(not has_items)
+        self.table.setVisible(has_items)
+
         done = sum(1 for t in self.tracks if t.status == DownloadStatus.DONE)
         skipped = sum(1 for t in self.tracks if t.status == DownloadStatus.SKIPPED)
         failed = sum(1 for t in self.tracks if t.status == DownloadStatus.FAILED)
-        self.card_total.set_value(len(self.tracks))
-        self.card_done.set_value(done)
-        self.card_skipped.set_value(skipped)
-        self.card_failed.set_value(failed)
+
+        if not has_items:
+            self.summary_label.setText("")
+        else:
+            parts = [f"{total} en cola"]
+            if done:
+                parts.append(f"{done} listas")
+            if skipped:
+                parts.append(f"{skipped} repetidas")
+            if failed:
+                parts.append(f"{failed} errores")
+            self.summary_label.setText("·  " + "  ·  ".join(parts))
+
+        if self._dl_thread is None:
+            self.btn_retry.setVisible(failed > 0)
 
     def append_log(self, message: str) -> None:
         self.log_view.appendPlainText(message)
@@ -576,7 +617,7 @@ class DownloadsView(QWidget):
             return
         to_run = [t for t in self.tracks if t.status in (DownloadStatus.PENDING, DownloadStatus.CANCELLED)]
         if not to_run:
-            QMessageBox.information(self, "Sin pendientes", "Agregá canciones o usá 'Reintentar fallidas'.")
+            QMessageBox.information(self, "Sin pendientes", "Agregá canciones primero para iniciar la descarga.")
             return
         self._launch_batch(to_run)
 
@@ -585,20 +626,22 @@ class DownloadsView(QWidget):
             return
         failed = [t for t in self.tracks if t.status == DownloadStatus.FAILED]
         if not failed:
-            QMessageBox.information(self, "Sin errores", "No hay canciones fallidas para reintentar.")
             return
         for t in failed:
             t.status = DownloadStatus.PENDING
             t.progress = 0.0
-            t.message = "En espera de reintento"
+            t.message = ""
             self._update_row(t)
         self._launch_batch(failed)
 
     def _launch_batch(self, items: list[TrackItem]) -> None:
+        self.done_bar.setVisible(False)
         self.btn_start.setEnabled(False)
-        self.btn_retry.setEnabled(False)
+        self.btn_retry.setVisible(False)
+        self.btn_pause.setVisible(True)
         self.btn_pause.setEnabled(True)
         self.btn_pause.setText("Pausar")
+        self.btn_cancel.setVisible(True)
         self.btn_cancel.setEnabled(True)
         self.status_message.emit(f"Descargando {len(items)} canciones...")
 
@@ -630,23 +673,21 @@ class DownloadsView(QWidget):
         self._dl_thread = None
         self._dl_worker = None
         self.btn_start.setEnabled(True)
-        self.btn_retry.setEnabled(True)
-        self.btn_pause.setEnabled(False)
+        self.btn_pause.setVisible(False)
         self.btn_pause.setText("Pausar")
-        self.btn_cancel.setEnabled(False)
-        self._refresh_stats()
-        self.status_message.emit(
-            f"Finalizado: {summary.get('done', 0)} OK · {summary.get('skipped', 0)} omitidas · "
-            f"{summary.get('failed', 0)} errores"
-        )
+        self.btn_cancel.setVisible(False)
+        self._refresh_summary()
+
+        done = summary.get("done", 0)
+        skipped = summary.get("skipped", 0)
+        failed = summary.get("failed", 0)
+        if done > 0 or skipped > 0:
+            self.done_label.setText(f"¡Listo! {done} descargadas ({skipped} omitidas). Seguí en Mi Música para exportar a rekordbox.")
+            self.done_bar.setVisible(True)
+        self.status_message.emit(f"Finalizado: {done} OK · {skipped} omitidas · {failed} errores")
         self.downloads_completed.emit()
 
     def apply_theme(self, theme: str) -> None:
-        c = get_theme_colors(theme)
-        self.card_total.set_accent(c["accent"])
-        self.card_done.set_accent(c["success"])
-        self.card_skipped.set_accent(c["purple"])
-        self.card_failed.set_accent(c["danger"])
         for row, track in enumerate(self.tracks):
             st_item = self.table.item(row, self.COL_STATUS)
             if st_item is not None:
