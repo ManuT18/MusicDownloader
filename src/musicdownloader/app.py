@@ -6,16 +6,19 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from musicdownloader.core.config import AppConfig
 from musicdownloader.ui.main_window import MainWindow
-from musicdownloader.ui.theme import DARK_STYLESHEET
+from musicdownloader.ui.theme import get_stylesheet
 
 
 def main() -> int:
-    """Create the Qt application, apply the dark theme, and launch MainWindow."""
+    """Create the Qt application, apply the configured theme, and launch MainWindow."""
     app = QApplication(sys.argv)
     app.setApplicationName("MusicDownloader")
-    app.setStyleSheet(DARK_STYLESHEET)
 
-    window = MainWindow()
+    config = AppConfig.load()
+    app.setStyleSheet(get_stylesheet(config.theme))
+
+    window = MainWindow(config=config)
     window.show()
     return app.exec()

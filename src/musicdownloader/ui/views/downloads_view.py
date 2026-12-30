@@ -35,19 +35,24 @@ from musicdownloader.core.csv_io import (
 )
 from musicdownloader.core.library import suggest_subgenre
 from musicdownloader.core.models import DownloadStatus, TrackItem
+from musicdownloader.ui.theme import get_theme_colors
 from musicdownloader.ui.widgets.stat_card import StatCard
 from musicdownloader.ui.workers import DownloadWorker, ExpandUrlWorker, start_worker
 
-_STATUS_COLORS = {
-    DownloadStatus.PENDING: "#94a3b8",
-    DownloadStatus.SEARCHING: "#38bdf8",
-    DownloadStatus.DOWNLOADING: "#0ea5e9",
-    DownloadStatus.CONVERTING: "#f59e0b",
-    DownloadStatus.DONE: "#10b981",
-    DownloadStatus.SKIPPED: "#a78bfa",
-    DownloadStatus.FAILED: "#f43f5e",
-    DownloadStatus.CANCELLED: "#64748b",
-}
+
+def _status_color(status: DownloadStatus, theme: str = "dark") -> QColor:
+    c = get_theme_colors(theme)
+    mapping = {
+        DownloadStatus.PENDING: c["muted"],
+        DownloadStatus.SEARCHING: c["accent"],
+        DownloadStatus.DOWNLOADING: c["primary"],
+        DownloadStatus.CONVERTING: c["warning"],
+        DownloadStatus.DONE: c["success"],
+        DownloadStatus.SKIPPED: c["purple"],
+        DownloadStatus.FAILED: c["danger"],
+        DownloadStatus.CANCELLED: c["subtle"],
+    }
+    return QColor(mapping.get(status, c["muted"]))
 
 
 class PasteListDialog(QDialog):
@@ -433,7 +438,7 @@ class DownloadsView(QWidget):
         status_cell = QTableWidgetItem(item.status.value.capitalize())
         status_cell.setFlags(status_cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
         status_cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        status_cell.setForeground(QColor(_STATUS_COLORS.get(item.status, "#94a3b8")))
+        status_cell.setForeground(_status_color(item.status, self.config.theme))
 
         bar = QProgressBar()
         bar.setRange(0, 100)
@@ -465,7 +470,7 @@ class DownloadsView(QWidget):
 
             status_item = self.table.item(row, self.COL_STATUS)
             status_item.setText(item.status.value.capitalize())
-            status_item.setForeground(QColor(_STATUS_COLORS.get(item.status, "#94a3b8")))
+            status_item.setForeground(_status_color(item.status, self.config.theme))
 
             bar = self.table.cellWidget(row, self.COL_PROGRESS)
             if isinstance(bar, QProgressBar):
@@ -635,6 +640,17 @@ class DownloadsView(QWidget):
             f"{summary.get('failed', 0)} errores"
         )
         self.downloads_completed.emit()
+
+    def apply_theme(self, theme: str) -> None:
+        c = get_theme_colors(theme)
+        self.card_total.set_accent(c["accent"])
+        self.card_done.set_accent(c["success"])
+        self.card_skipped.set_accent(c["purple"])
+        self.card_failed.set_accent(c["danger"])
+        for row, track in enumerate(self.tracks):
+            st_item = self.table.item(row, self.COL_STATUS)
+            if st_item is not None:
+                st_item.setForeground(_status_color(track.status, theme))
 
     def is_downloading(self) -> bool:
         return self._dl_thread is not None

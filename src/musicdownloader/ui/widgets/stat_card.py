@@ -20,10 +20,13 @@ class StatCard(QFrame):
 
         self.value_label = QLabel(value)
         self.value_label.setObjectName("StatValue")
-        self.value_label.setStyleSheet(f"color: {accent}; font-size: 21px; font-weight: 700;")
+        self.set_accent(accent)
 
         layout.addWidget(self.title_label)
         layout.addWidget(self.value_label)
+
+    def set_accent(self, accent: str) -> None:
+        self.value_label.setStyleSheet(f"color: {accent}; font-size: 21px; font-weight: 700;")
 
     def set_value(self, value: str | int) -> None:
         self.value_label.setText(str(value))

@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QFrame,
     QHBoxLayout,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from musicdownloader.core.config import AppConfig
 from musicdownloader.core.models import DependencyStatus
+from musicdownloader.ui.theme import get_stylesheet
 from musicdownloader.ui.views.downloads_view import DownloadsView
 from musicdownloader.ui.views.library_view import LibraryView
 from musicdownloader.ui.views.rekordbox_view import RekordboxView
@@ -44,6 +46,7 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self._wire_signals()
+        self.apply_theme(self.config.theme, persist=False)
 
         self.statusBar().showMessage("Listo", 4000)
         QTimer.singleShot(0, self.settings_view.check_dependencies_async)
@@ -92,6 +95,13 @@ class MainWindow(QMainWindow):
             self._nav_buttons.append(btn)
 
         sb_layout.addStretch(1)
+
+        self.btn_theme_toggle = QPushButton(sidebar)
+        self.btn_theme_toggle.setObjectName("ThemeToggleButton")
+        self.btn_theme_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_theme_toggle.clicked.connect(self.toggle_theme)
+        sb_layout.addWidget(self.btn_theme_toggle)
+
         root.addWidget(sidebar)
 
         # Right content area
@@ -114,7 +124,6 @@ class MainWindow(QMainWindow):
 
         self.warning_label = QLabel("", self.warning_banner)
         self.warning_label.setWordWrap(True)
-        self.warning_label.setStyleSheet("color: #fde68a; font-weight: 500;")
         wb_layout.addWidget(self.warning_label, 1)
 
         self.btn_fix_deps = QPushButton("Ir a Configuración", self.warning_banner)
@@ -156,6 +165,33 @@ class MainWindow(QMainWindow):
         self.settings_view.config_saved.connect(self._on_config_saved)
         self.settings_view.dependencies_checked.connect(self._on_dependencies_checked)
 
+    def apply_theme(self, theme: str, *, persist: bool = True) -> None:
+        """Apply dark or light theme across the entire application."""
+        normalized = "light" if theme == "light" else "dark"
+        self.config.theme = normalized
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(get_stylesheet(normalized))
+        if normalized == "light":
+            self.btn_theme_toggle.setText("🌙  Tema oscuro")
+        else:
+            self.btn_theme_toggle.setText("☀️  Tema claro")
+
+        self.downloads_view.apply_theme(normalized)
+        self.library_view.apply_theme(normalized)
+        self.settings_view.apply_theme(normalized)
+        self.settings_view.sync_theme_selector(normalized)
+
+        if persist:
+            self.config.save()
+
+    def toggle_theme(self) -> None:
+        """Switch between dark and light themes and persist preference."""
+        next_theme = "light" if self.config.theme != "light" else "dark"
+        self.apply_theme(next_theme, persist=True)
+        label = "claro" if next_theme == "light" else "oscuro"
+        self.statusBar().showMessage(f"Tema {label} activado.", 4000)
+
     def _navigate(self, index: int) -> None:
         if 0 <= index < self.stack.count():
             self.stack.setCurrentIndex(index)
@@ -173,6 +209,7 @@ class MainWindow(QMainWindow):
         )
 
     def _on_config_saved(self) -> None:
+        self.apply_theme(self.config.theme, persist=False)
         self.downloads_view.refresh_format_badge()
         if (
             self.library_view.current_dir == self._prev_output_dir

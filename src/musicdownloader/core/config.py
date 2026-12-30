@@ -30,6 +30,7 @@ DEFAULT_SUBGENRES: list[str] = [
 ]
 
 SUPPORTED_FORMATS: tuple[str, ...] = ("mp3", "m4a", "opus", "flac", "wav")
+SUPPORTED_THEMES: tuple[str, ...] = ("dark", "light")
 AUDIO_EXTENSIONS: tuple[str, ...] = (
     ".mp3",
     ".m4a",
@@ -81,6 +82,7 @@ class AppConfig:
     js_runtime: str = ""  # Optional override e.g. "deno" or "node"
     last_csv_dir: str = ""
     rekordbox_export_dir: str = ""
+    theme: str = "dark"
 
     def resolved_archive_path(self) -> Path:
         if self.archive_file.strip():
@@ -91,6 +93,8 @@ class AppConfig:
         """Clamp numeric fields and ensure valid enums."""
         if self.audio_format not in SUPPORTED_FORMATS:
             self.audio_format = "mp3"
+        if self.theme not in SUPPORTED_THEMES:
+            self.theme = "dark"
         self.max_download_workers = max(1, min(16, int(self.max_download_workers)))
         self.max_ffmpeg_workers = max(1, min(16, int(self.max_ffmpeg_workers)))
         self.max_duration_sec = max(60, min(7200, int(self.max_duration_sec)))

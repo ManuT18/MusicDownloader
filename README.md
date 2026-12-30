@@ -7,7 +7,7 @@
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PySide6](https://img.shields.io/badge/UI-PySide6%20(Qt6)-41CD52?logo=qt&logoColor=white)](https://doc.qt.io/qtforpython-6/)
 [![yt-dlp](https://img.shields.io/badge/Engine-yt--dlp-FF0000?logo=youtube&logoColor=white)](https://github.com/yt-dlp/yt-dlp)
-[![Tests](https://img.shields.io/badge/pytest-105%20passed-10B981?logo=pytest&logoColor=white)](./tests)
+[![Tests](https://img.shields.io/badge/pytest-106%20passed-10B981?logo=pytest&logoColor=white)](./tests)
 [![Build Windows Executable](https://github.com/ManuT18/MusicDownloader/actions/workflows/build-windows.yml/badge.svg)](https://github.com/ManuT18/MusicDownloader/actions/workflows/build-windows.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-0EA5E9)](#instalación-rápida)
 
@@ -59,6 +59,8 @@ flowchart LR
 
 ## 🚀 Características principales
 
+- **Tema oscuro y claro:**
+  - Cambiá al instante entre **Tema oscuro (DJ Studio)** y **Tema claro (Daylight)** desde el botón inferior de la barra lateral o desde **Configuración → Apariencia** (se guarda en `settings.json`).
 - **Cola de descargas visual:**
   - Drag-and-drop de múltiples `.csv`, pegado de listas de texto (`Artista - Título | Género`) y expansión de videos o playlists completas de YouTube.
   - Edición inline de **Artista**, **Canción** y **Subgénero** antes de iniciar.
@@ -240,7 +242,7 @@ MusicDownloader/
 │       ├── workers.py                      # QThread workers asíncronos
 │       ├── widgets/stat_card.py            # Tarjetas de métricas
 │       └── views/                          # Descargas, Biblioteca, rekordbox, Config
-└── tests/                                  # 105 tests (core + motor mockeado + UI)
+└── tests/                                  # 106 tests (core + motor mockeado + UI)
 ```
 
 ---

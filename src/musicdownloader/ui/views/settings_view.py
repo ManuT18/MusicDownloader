@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from musicdownloader.core.config import AppConfig, DEFAULT_SUBGENRES, SUPPORTED_FORMATS
 from musicdownloader.core.models import DependencyStatus
+from musicdownloader.ui.theme import get_theme_colors
 from musicdownloader.ui.workers import DependencyCheckWorker, UpdateYtDlpWorker, start_worker
 
 
@@ -40,6 +41,7 @@ class SettingsView(QWidget):
     def __init__(self, config: AppConfig, parent=None) -> None:
         super().__init__(parent)
         self.config = config
+        self._last_deps: list[DependencyStatus] = []
         self._dep_thread = None
         self._dep_worker: DependencyCheckWorker | None = None
         self._upd_thread = None
@@ -62,10 +64,19 @@ class SettingsView(QWidget):
 
         title = QLabel("Configuración & Dependencias")
         title.setObjectName("SectionTitle")
-        subtitle = QLabel("Ajustá formato, concurrencia (red vs FFmpeg), subgéneros y verificá FFmpeg, Deno y yt-dlp.")
+        subtitle = QLabel("Ajustá apariencia, formato, concurrencia (red vs FFmpeg), subgéneros y verificá FFmpeg, Deno y yt-dlp.")
         subtitle.setObjectName("SectionSubtitle")
         root.addWidget(title)
         root.addWidget(subtitle)
+
+        # Appearance
+        appearance_box = QGroupBox("Apariencia")
+        appearance_form = QFormLayout(appearance_box)
+        self.theme_combo = QComboBox()
+        self.theme_combo.addItem("Oscuro (DJ Studio)", "dark")
+        self.theme_combo.addItem("Claro (Daylight)", "light")
+        appearance_form.addRow("Tema visual:", self.theme_combo)
+        root.addWidget(appearance_box)
 
         # Paths
         paths_box = QGroupBox("Rutas")
@@ -206,6 +217,7 @@ class SettingsView(QWidget):
 
     def _load_values(self) -> None:
         c = self.config
+        self.sync_theme_selector(c.theme)
         self.output_dir_input.setText(c.output_dir)
         self.archive_input.setText(c.archive_file)
         self.ffmpeg_input.setText(c.ffmpeg_location)
@@ -224,6 +236,26 @@ class SettingsView(QWidget):
         self.cb_retry.setChecked(c.auto_retry_failed)
         self.genres_edit.setPlainText("\n".join(c.subgenres))
 
+    def sync_theme_selector(self, theme: str) -> None:
+        idx = self.theme_combo.findData("light" if theme == "light" else "dark")
+        if idx >= 0:
+            self.theme_combo.setCurrentIndex(idx)
+
+    def apply_theme(self, theme: str) -> None:
+        if not self._last_deps:
+            return
+        colors = get_theme_colors(theme)
+        for row, dep in enumerate(self._last_deps):
+            st_item = self.dep_table.item(row, 1)
+            if st_item is None:
+                continue
+            if dep.installed:
+                st_item.setForeground(QColor(colors["success"]))
+            elif dep.required:
+                st_item.setForeground(QColor(colors["danger"]))
+            else:
+                st_item.setForeground(QColor(colors["warning"]))
+
     def _browse_output(self) -> None:
         d = QFileDialog.getExistingDirectory(self, "Elegir carpeta de descargas", self.output_dir_input.text())
         if d:
@@ -240,6 +272,7 @@ class SettingsView(QWidget):
             self.ffmpeg_input.setText(f)
 
     def _save_settings(self) -> None:
+        self.config.theme = str(self.theme_combo.currentData() or "dark")
         self.config.output_dir = self.output_dir_input.text().strip() or self.config.output_dir
         self.config.archive_file = self.archive_input.text().strip()
         self.config.ffmpeg_location = self.ffmpeg_input.text().strip()
@@ -274,9 +307,11 @@ class SettingsView(QWidget):
     def _on_deps_checked(self, deps: list[DependencyStatus]) -> None:
         self._dep_thread = None
         self._dep_worker = None
+        self._last_deps = list(deps)
         self.btn_check_deps.setEnabled(True)
         self.btn_check_deps.setText("Comprobar ahora")
 
+        colors = get_theme_colors(self.config.theme)
         self.dep_table.setRowCount(len(deps))
         for row, dep in enumerate(deps):
             name_item = QTableWidgetItem(dep.name + (" *" if dep.required else ""))
@@ -287,11 +322,11 @@ class SettingsView(QWidget):
             st_item = QTableWidgetItem(status_text)
             st_item.setFlags(st_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             if dep.installed:
-                st_item.setForeground(QColor("#10b981"))
+                st_item.setForeground(QColor(colors["success"]))
             elif dep.required:
-                st_item.setForeground(QColor("#f43f5e"))
+                st_item.setForeground(QColor(colors["danger"]))
             else:
-                st_item.setForeground(QColor("#f59e0b"))
+                st_item.setForeground(QColor(colors["warning"]))
 
             ver_text = dep.version or dep.path or "-"
             ver_item = QTableWidgetItem(ver_text)

@@ -114,7 +114,7 @@ class RekordboxView(QWidget):
         gl = QVBoxLayout(guide)
         gl.setContentsMargins(14, 12, 14, 12)
         gtitle = QLabel("Cómo importarlo en rekordbox (sin editar tags a mano)")
-        gtitle.setStyleSheet("font-weight: 700; color: #38bdf8;")
+        gtitle.setObjectName("GuideTitle")
         gbody = QLabel(
             "1. Con XML (recomendado): abrí rekordbox → Preferencias → Avanzado → Base de datos → "
             "seleccioná el archivo rekordbox_collection.xml en 'Imported Library'. Luego abrí el panel "

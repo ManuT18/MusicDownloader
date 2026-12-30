@@ -33,6 +33,7 @@ from musicdownloader.core.library import (
 )
 from musicdownloader.core.metadata import embed_cover_art, write_audio_tags
 from musicdownloader.core.models import LibraryTrack
+from musicdownloader.ui.theme import get_theme_colors
 from musicdownloader.ui.widgets.stat_card import StatCard
 from musicdownloader.ui.workers import ScanLibraryWorker, start_worker
 
@@ -332,10 +333,11 @@ class LibraryView(QWidget):
                 sz_item.setFlags(sz_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 sz_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
+                colors = get_theme_colors(self.config.theme)
                 cov_item = QTableWidgetItem("Sí" if t.has_cover else "No")
                 cov_item.setFlags(cov_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 cov_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                cov_item.setForeground(QColor("#10b981" if t.has_cover else "#64748b"))
+                cov_item.setForeground(QColor(colors["success"] if t.has_cover else colors["subtle"]))
 
                 flags = list(t.issue_flags)
                 if t.path in self._duplicate_paths:
@@ -343,11 +345,11 @@ class LibraryView(QWidget):
                 iss_item = QTableWidgetItem(", ".join(flags) if flags else "OK")
                 iss_item.setFlags(iss_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 if t.is_corrupt:
-                    iss_item.setForeground(QColor("#f43f5e"))
+                    iss_item.setForeground(QColor(colors["danger"]))
                 elif flags:
-                    iss_item.setForeground(QColor("#f59e0b"))
+                    iss_item.setForeground(QColor(colors["warning"]))
                 else:
-                    iss_item.setForeground(QColor("#10b981"))
+                    iss_item.setForeground(QColor(colors["success"]))
 
                 self.table.setItem(row, self.COL_ARTIST, a_item)
                 self.table.setItem(row, self.COL_TITLE, t_item)
@@ -537,3 +539,13 @@ class LibraryView(QWidget):
                 pass
         self.status_message.emit(f"Se eliminaron {deleted} archivo(s).")
         self.scan_now()
+
+    def apply_theme(self, theme: str) -> None:
+        c = get_theme_colors(theme)
+        self.card_tracks.set_accent(c["accent"])
+        self.card_genres.set_accent(c["success"])
+        self.card_issues.set_accent(c["warning"])
+        self.card_dups.set_accent(c["purple"])
+        self.card_corrupt.set_accent(c["danger"])
+        if self._filtered:
+            self._populate_table()

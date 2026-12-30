@@ -14,7 +14,7 @@ import pytest
 from musicdownloader.core.config import AppConfig
 from musicdownloader.core.models import DependencyStatus, LibraryTrack, TrackItem
 from musicdownloader.ui.main_window import MainWindow
-from musicdownloader.ui.theme import DARK_STYLESHEET
+from musicdownloader.ui.theme import DARK_STYLESHEET, LIGHT_STYLESHEET, get_stylesheet
 from musicdownloader.ui.views.downloads_view import DownloadsView
 from musicdownloader.ui.views.library_view import LibraryView
 from musicdownloader.ui.views.rekordbox_view import RekordboxView
@@ -140,3 +140,35 @@ class TestMainWindowSmoke:
         assert view.table.item(0, DownloadsView.COL_GENRE).text() == "RKT y Turreo"
         assert view.table.item(1, DownloadsView.COL_GENRE).text() == "Tech House"
         view.close()
+
+    def test_theme_switching_and_persistence(self, qapp: QApplication, tmp_path: Path) -> None:
+        cfg_path = tmp_path / "settings.json"
+        cfg = AppConfig(output_dir=str(tmp_path / "library"), theme="invalid_theme")
+        cfg.save(cfg_path)
+        reloaded = AppConfig.load(cfg_path)
+        assert reloaded.theme == "dark"
+
+        assert get_stylesheet("dark") == DARK_STYLESHEET
+        assert get_stylesheet("light") == LIGHT_STYLESHEET
+
+        with patch.object(SettingsView, "check_dependencies_async", return_value=None), patch.object(
+            AppConfig, "save", return_value=cfg_path
+        ) as mock_save:
+            win = MainWindow(config=reloaded)
+            assert win.config.theme == "dark"
+            assert "Tema claro" in win.btn_theme_toggle.text()
+
+            win.btn_theme_toggle.click()
+            assert win.config.theme == "light"
+            assert qapp.styleSheet() == LIGHT_STYLESHEET
+            assert "Tema oscuro" in win.btn_theme_toggle.text()
+            assert win.settings_view.theme_combo.currentData() == "light"
+            assert mock_save.call_count == 1
+
+            win.btn_theme_toggle.click()
+            assert win.config.theme == "dark"
+            assert qapp.styleSheet() == DARK_STYLESHEET
+            assert win.settings_view.theme_combo.currentData() == "dark"
+            assert mock_save.call_count == 2
+
+            win.close()
