@@ -10,6 +10,7 @@
 [![Tests](https://img.shields.io/badge/pytest-106%20passed-10B981?logo=pytest&logoColor=white)](./tests)
 [![Build Windows Executable](https://github.com/ManuT18/MusicDownloader/actions/workflows/build-windows.yml/badge.svg)](https://github.com/ManuT18/MusicDownloader/actions/workflows/build-windows.yml)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-0EA5E9)](#instalación-rápida)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
 
 [Características](#-características-principales) ·
 [Arquitectura](#-arquitectura-del-flujo) ·
@@ -17,7 +18,8 @@
 [Uso](#-guía-de-uso) ·
 [rekordbox](#-flujo-con-rekordbox) ·
 [Ejecutable .exe](#-compilar-o-descargar-el-exe) ·
-[FAQ](#-solución-de-problemas)
+[FAQ](#-solución-de-problemas) ·
+[Licencia](#-licencia)
 
 </div>
 
@@ -268,6 +270,16 @@ $env:QT_QPA_PLATFORM="offscreen"; pytest -v
 - **Aparecen errores `HTTP Error 403`:** bajá los **Hilos de descarga (red)** a `6`–`8` (la segunda pasada automática suele recuperar los temas que fallen temporalmente).
 - **En rekordbox siguen apareciendo con género `Music`:** asegurate de hacer clic derecho → **Reload Tags** o importar el XML generado en **Exportar rekordbox**.
 - **La CPU se dispara al descargar MP3 320 kbps:** reducí el **Semáforo FFmpeg (CPU)** a `2`–`4`, o cambiá el formato de salida a `m4a` para evitar recodificación cuando sea posible.
+
+---
+
+## 📄 Licencia
+
+Distribuido bajo la licencia **[GNU General Public License v3.0 (GPL-3.0-or-later)](./LICENSE)** — Copyright © 2026 **ManuT18**.
+
+- ✅ **Libre de usar, estudiar, modificar y aportar.**
+- ✅ **Copyleft fuerte:** si alguien redistribuye el código o versiones modificadas, debe **compartir el código fuente bajo la misma licencia GPL-3.0** y **conservar el aviso de autoría y licencia**.
+- ✅ **Compatible con las dependencias principales:** `mutagen` (`GPL-2.0-or-later`), `PySide6` (`LGPL-3.0-only` / `GPL-3.0-only`), `yt-dlp` (`Unlicense`) y `Pillow` (`MIT-CMU`).
 
 ---
 
