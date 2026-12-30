@@ -1,6 +1,6 @@
 # Copyright (C) 2026 ManuT18
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Paso 1: descargador mínimo de una sola canción (MP3 320 kbps)."""
+"""Descargador de una sola canción (MP3 320 kbps) con filtro de versiones oficiales."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import re
 import shutil
 import tempfile
 from typing import Callable
+import unicodedata
 
 import yt_dlp
 
@@ -18,6 +19,85 @@ DURACION_MAX_SEG = 720  # 12 minutos: evita bajar álbumes completos
 _INVALID_FILENAME_RE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 ProgressCallback = Callable[[float, str], None]
+SourceCallback = Callable[[str], None]
+
+# Grabaciones en vivo (se descartan salvo que el usuario pida una versión en vivo)
+_PALABRAS_EN_VIVO = (
+    "en vivo",
+    "en directo",
+    "directo",
+    "live",
+    "live at",
+    "live from",
+    "live session",
+    "vevo live",
+    "sesion en vivo",
+    "concierto",
+    "concert",
+    "recital",
+    "unplugged",
+    "mtv unplugged",
+    "ultimo concierto",
+    "me veras volver",
+    "luna park",
+    "movistar arena",
+    "estadio river",
+    "obras sanitarias",
+    "cosquin",
+    "festival",
+    "gira",
+)
+
+# Se descartan salvo que el usuario haya escrito esa palabra en su búsqueda
+_PALABRAS_EXCLUIDAS = (
+    "cover",
+    "karaoke",
+    "instrumental",
+    "tributo",
+    "tribute",
+    "reaccion",
+    "reaction",
+    "parodia",
+    "parody",
+    "slowed",
+    "sped up",
+    "nightcore",
+    "8d",
+    "bass boosted",
+    "tutorial",
+    "lesson",
+    "mashup",
+    "enganchado",
+    "full album",
+    "album completo",
+    "playlist",
+    "remix",
+    "version cumbia",
+    "acustico",
+    "acoustic",
+    "demo",
+    "maqueta",
+    "ensayo",
+    "rehearsal",
+    "teaser",
+    "trailer",
+)
+
+# No se descartan por completo, pero quedan por debajo de audio/video oficial
+_PALABRAS_LETRA = ("letra", "lyrics", "lyric video", "video lyric", "subtitulado", "con letra")
+
+# Nombres típicos de canales de terceros que resuben música
+_CANALES_SOSPECHOSOS = (
+    "letras",
+    "lyrics",
+    "exitos",
+    "canciones",
+    "top music",
+    "karaoke",
+    "covers",
+)
+
+_STOPWORDS = {"de", "la", "el", "los", "las", "del", "en", "y", "a", "un", "una", "the", "of", "in", "to"}
 
 
 def es_url(texto: str) -> bool:
@@ -26,37 +106,215 @@ def es_url(texto: str) -> bool:
     return t.startswith("http://") or t.startswith("https://")
 
 
+def _normalizar(texto: str) -> str:
+    """Pasa a minúsculas, quita tildes y signos para comparar."""
+    sin_tildes = (
+        unicodedata.normalize("NFKD", texto or "")
+        .encode("ascii", "ignore")
+        .decode("ascii")
+        .lower()
+    )
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", sin_tildes)).strip()
+
+
+def _contiene_frase(texto_norm: str, frase: str) -> bool:
+    return bool(re.search(rf"\b{re.escape(frase)}\b", texto_norm))
+
+
+def _tokens_relevantes(texto_norm: str) -> list[str]:
+    return [t for t in texto_norm.split() if len(t) > 1 and t not in _STOPWORDS]
+
+
 def nombre_seguro(texto: str, max_len: int = 150) -> str:
     """Limpia caracteres inválidos para Windows/Linux/macOS."""
     limpio = _INVALID_FILENAME_RE.sub("_", texto.strip())
     limpio = re.sub(r"\s{2,}", " ", limpio).strip(" .")
-    return (limpio[:max_len].rstrip(" .") or "cancion")
+    return limpio[:max_len].rstrip(" .") or "cancion"
 
 
-def elegir_mejor_resultado(entries: list[dict], max_duracion: int = DURACION_MAX_SEG) -> dict | None:
-    """Elige 1 solo resultado válido descartando directos, cortos y videos muy largos."""
-    for entry in entries:
-        if not entry:
+def _canal_de(entry: dict) -> str:
+    return str(entry.get("channel") or entry.get("uploader") or "").strip()
+
+
+def es_version_oficial(entry: dict, consulta_norm: str = "") -> tuple[bool, str]:
+    """Determina si un resultado de YouTube proviene de una fuente oficial.
+
+    Devuelve ``(es_oficial, etiqueta_origen)``.
+    """
+    canal = _canal_de(entry)
+    canal_low = canal.lower()
+    canal_norm = _normalizar(canal)
+    titulo_norm = _normalizar(str(entry.get("title") or ""))
+    desc_low = str(entry.get("description") or "").lower()
+
+    if canal_low.endswith(" - topic") or canal_low == "topic":
+        return True, "Topic"
+    if "provided to youtube by" in desc_low:
+        return True, "Sello oficial"
+    if "vevo" in canal_low:
+        return True, "VEVO"
+
+    if entry.get("channel_is_verified") is True:
+        tokens_canal = _tokens_relevantes(canal_norm)
+        coincide_artista = any(_contiene_frase(consulta_norm, tok) for tok in tokens_canal)
+        dice_oficial = "official" in titulo_norm or "oficial" in titulo_norm
+        if coincide_artista or dice_oficial:
+            return True, "Canal verificado"
+
+    return False, ""
+
+
+def puntuar_resultado(
+    entry: dict,
+    consulta: str = "",
+    *,
+    solo_oficiales: bool = False,
+    max_duracion: int = DURACION_MAX_SEG,
+) -> tuple[float, str] | None:
+    """Puntúa un candidato de YouTube. Devuelve ``(puntaje, etiqueta)`` o ``None`` si se descarta."""
+    if not entry:
+        return None
+    url = entry.get("webpage_url") or entry.get("url")
+    if not url or entry.get("is_live") or entry.get("live_status") == "is_live":
+        return None
+
+    duracion = entry.get("duration")
+    if duracion is not None and (duracion < DURACION_MIN_SEG or duracion > max_duracion):
+        return None
+
+    titulo_raw = str(entry.get("title") or "")
+    titulo_norm = _normalizar(titulo_raw)
+    canal = _canal_de(entry)
+    canal_norm = _normalizar(canal)
+    consulta_norm = _normalizar(consulta)
+    combinado_norm = f"{titulo_norm} {canal_norm}".strip()
+
+    # Descartar grabaciones en vivo salvo que el usuario pida una explícitamente
+    bonus_version = 0.0
+    pide_vivo = any(_contiene_frase(consulta_norm, p) for p in _PALABRAS_EN_VIVO)
+    es_vivo = any(_contiene_frase(titulo_norm, p) for p in _PALABRAS_EN_VIVO)
+    if es_vivo and not pide_vivo:
+        return None
+    if es_vivo and pide_vivo:
+        bonus_version = 40.0
+
+    # Descartar covers, karaoke, remixes, etc. si el usuario no los pidió;
+    # si el usuario sí los pidió, premiar el candidato que coincide.
+    for palabra in _PALABRAS_EXCLUIDAS:
+        en_titulo = _contiene_frase(titulo_norm, palabra)
+        en_consulta = _contiene_frase(consulta_norm, palabra)
+        if en_titulo and not en_consulta:
+            return None
+        if en_titulo and en_consulta:
+            bonus_version = max(bonus_version, 40.0)
+
+    # Exigir coincidencia mínima con lo que buscó el usuario (incluyendo el título, no solo el artista)
+    tokens = _tokens_relevantes(consulta_norm)
+    coincidencias = 0
+    if tokens:
+        coincidencias = sum(1 for tok in tokens if _contiene_frase(combinado_norm, tok))
+        if len(tokens) >= 2 and coincidencias / len(tokens) < 0.5:
+            return None
+        if len(tokens) == 1 and coincidencias == 0:
+            return None
+        # Palabras que no son del nombre del canal (ej. el nombre de la canción)
+        tokens_cancion = [
+            tok for tok in tokens
+            if not _contiene_frase(canal_norm, tok)
+            and not (pide_vivo and any(_contiene_frase(p, tok) for p in _PALABRAS_EN_VIVO))
+        ]
+        if tokens_cancion:
+            coincidencias_titulo = sum(1 for tok in tokens_cancion if _contiene_frase(titulo_norm, tok))
+            if coincidencias_titulo / len(tokens_cancion) < 0.5:
+                return None
+
+    oficial, etiqueta = es_version_oficial(entry, consulta_norm)
+    if solo_oficiales and not oficial:
+        return None
+
+    score = bonus_version
+    if tokens:
+        score += 30.0 * (coincidencias / len(tokens))
+
+    if etiqueta == "Topic":
+        score += 60.0
+    elif etiqueta == "Sello oficial":
+        score += 55.0
+    elif etiqueta == "VEVO":
+        score += 45.0
+    elif etiqueta == "Canal verificado":
+        score += 30.0
+
+    if "official" in canal_norm or "oficial" in canal_norm:
+        score += 15.0
+    if "official audio" in titulo_norm or "audio oficial" in titulo_norm:
+        score += 18.0
+    elif "official music video" in titulo_norm or "official video" in titulo_norm or "video oficial" in titulo_norm or "videoclip oficial" in titulo_norm:
+        score += 12.0
+
+    if any(_contiene_frase(titulo_norm, p) for p in _PALABRAS_LETRA) and not any(
+        _contiene_frase(consulta_norm, p) for p in _PALABRAS_LETRA
+    ):
+        score -= 25.0
+
+    if not oficial and any(_contiene_frase(canal_norm, p) for p in _CANALES_SOSPECHOSOS):
+        score -= 15.0
+
+    return score, (etiqueta or canal)
+
+
+def elegir_mejor_resultado(
+    entries: list[dict],
+    consulta: str = "",
+    *,
+    solo_oficiales: bool = True,
+    max_duracion: int = DURACION_MAX_SEG,
+) -> dict | None:
+    """Elige 1 solo resultado válido priorizando versiones oficiales."""
+    candidatos: list[tuple[float, int, dict]] = []
+    for idx, entry in enumerate(entries):
+        evaluacion = puntuar_resultado(
+            entry,
+            consulta=consulta,
+            solo_oficiales=solo_oficiales,
+            max_duracion=max_duracion,
+        )
+        if evaluacion is None:
             continue
-        url = entry.get("webpage_url") or entry.get("url")
-        if not url or entry.get("is_live"):
-            continue
-        duracion = entry.get("duration")
-        if duracion is not None and (duracion < DURACION_MIN_SEG or duracion > max_duracion):
-            continue
-        return entry
-    return None
+        score, _ = evaluacion
+        # Desempate leve por orden original de YouTube
+        candidatos.append((score - idx * 0.25, idx, entry))
+
+    if not candidatos:
+        return None
+    candidatos.sort(key=lambda item: item[0], reverse=True)
+    return candidatos[0][2]
+
+
+def _buscar_candidatos(query: str, cantidad: int = 8) -> list[dict]:
+    opciones = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "ignoreerrors": True,
+    }
+    with yt_dlp.YoutubeDL(opciones) as ydl:
+        info = ydl.extract_info(f"ytsearch{cantidad}:{query}", download=False)
+    return list((info or {}).get("entries") or [])
 
 
 def descargar_cancion(
     consulta_o_url: str,
     carpeta_destino: str | Path = "descargas",
     calidad_mp3: str = "320",
+    solo_oficiales: bool = True,
     on_progress: ProgressCallback | None = None,
+    on_source: SourceCallback | None = None,
 ) -> Path:
     """Busca (si no es URL) y descarga 1 sola canción en MP3.
 
-    Devuelve la ruta final del archivo `.mp3` descargado.
+    Si ``solo_oficiales`` es True, exige una fuente oficial (Topic, VEVO, sello
+    o canal verificado coincidente con la canción).
     """
     texto = consulta_o_url.strip()
     if not texto:
@@ -72,20 +330,37 @@ def descargar_cancion(
     destino.mkdir(parents=True, exist_ok=True)
 
     # 1. Resolver 1 única URL (sin descargar todavía)
+    canal_fuente = ""
     if es_url(texto):
         url_objetivo = texto
         titulo_sugerido = ""
     else:
         if on_progress:
-            on_progress(5.0, "Buscando...")
-        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True}) as ydl:
-            info = ydl.extract_info(f"ytsearch5:{texto} audio", download=False)
-        entries = (info or {}).get("entries") or []
-        mejor = elegir_mejor_resultado(entries)
+            on_progress(5.0, "Buscando versión oficial..." if solo_oficiales else "Buscando...")
+
+        entries = _buscar_candidatos(texto, cantidad=8)
+        mejor = elegir_mejor_resultado(entries, consulta=texto, solo_oficiales=solo_oficiales)
+
+        # Segundo intento dirigido a canales Topic si el primero no trajo oficial
+        if not mejor and solo_oficiales:
+            if on_progress:
+                on_progress(8.0, "Buscando en canales oficiales...")
+            entries_topic = _buscar_candidatos(f"{texto} topic", cantidad=6)
+            mejor = elegir_mejor_resultado(entries_topic, consulta=texto, solo_oficiales=True)
+
         if not mejor:
+            if solo_oficiales:
+                raise RuntimeError(
+                    f"No se encontró una versión oficial para: {texto}. "
+                    "Podés desactivar 'Solo versiones oficiales' si querés bajar otra versión."
+                )
             raise RuntimeError(f"No se encontró un resultado válido para: {texto}")
+
         url_objetivo = mejor.get("webpage_url") or mejor["url"]
         titulo_sugerido = str(mejor.get("title") or texto)
+        canal_fuente = _canal_de(mejor)
+        if on_source and canal_fuente:
+            on_source(canal_fuente)
 
     # 2. Descargar y convertir dentro de una carpeta temporal aislada
     tmp_dir = Path(tempfile.mkdtemp(prefix="md_step1_"))
@@ -98,7 +373,8 @@ def descargar_cancion(
                 total = data.get("total_bytes") or data.get("total_bytes_estimate") or 0
                 bajado = data.get("downloaded_bytes") or 0
                 pct = (bajado / total * 85.0) if total > 0 else 15.0
-                on_progress(min(85.0, pct), "Descargando...")
+                label = f"Descargando ({canal_fuente})..." if canal_fuente else "Descargando..."
+                on_progress(min(85.0, pct), label)
             elif estado == "finished":
                 on_progress(90.0, "Convirtiendo a MP3...")
 
@@ -127,6 +403,11 @@ def descargar_cancion(
         if not mp3_tmp.exists():
             raise RuntimeError("No se generó el archivo MP3.")
 
+        if not canal_fuente and info_final:
+            canal_fuente = _canal_de(info_final)
+            if on_source and canal_fuente:
+                on_source(canal_fuente)
+
         titulo = titulo_sugerido or str((info_final or {}).get("title") or "cancion")
         ruta_final = destino / f"{nombre_seguro(titulo)}.mp3"
         contador = 2
@@ -148,13 +429,26 @@ def main() -> int:
     )
     parser.add_argument("cancion", help='Nombre ("Artista - Canción") o URL de YouTube')
     parser.add_argument("-o", "--carpeta", default="descargas", help="Carpeta destino (por defecto: descargas)")
+    parser.add_argument(
+        "--cualquiera",
+        action="store_true",
+        help="Permitir versiones no oficiales si no aparece en Topic/VEVO/canal verificado",
+    )
     args = parser.parse_args()
 
     def _imprimir(pct: float, estado: str) -> None:
         print(f"[{pct:5.1f}%] {estado}")
 
-    ruta = descargar_cancion(args.cancion, carpeta_destino=args.carpeta, on_progress=_imprimir)
-    print(f"\nListo: {ruta}")
+    canal_box: list[str] = []
+    ruta = descargar_cancion(
+        args.cancion,
+        carpeta_destino=args.carpeta,
+        solo_oficiales=not args.cualquiera,
+        on_progress=_imprimir,
+        on_source=lambda c: canal_box.append(c),
+    )
+    origen = f" ({canal_box[0]})" if canal_box else ""
+    print(f"\nListo: {ruta}{origen}")
     return 0
 
 

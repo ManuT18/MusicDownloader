@@ -211,6 +211,23 @@
       gap: 10px;
     }
 
+    .option-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      cursor: pointer;
+      width: fit-content;
+    }
+
+    .option-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      cursor: pointer;
+    }
+
     button {
       border: none;
       border-radius: 12px;
@@ -372,6 +389,10 @@
         autocomplete="off"
         autofocus
       >
+      <label class="option-row" for="official-only">
+        <input id="official-only" type="checkbox" checked>
+        <span>Solo versiones oficiales (sin en vivo, covers ni lyrics)</span>
+      </label>
       <div class="actions">
         <button id="btn-download" class="btn-primary" type="submit">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -396,6 +417,7 @@
   <script>
     const form = document.getElementById("download-form");
     const input = document.getElementById("song-input");
+    const officialOnly = document.getElementById("official-only");
     const btnDownload = document.getElementById("btn-download");
     const btnDownloadLabel = document.getElementById("btn-download-label");
     const btnFolder = document.getElementById("btn-folder");
@@ -404,6 +426,7 @@
 
     function setBusy(busy) {
       input.disabled = busy;
+      officialOnly.disabled = busy;
       btnDownload.disabled = busy;
       btnDownloadLabel.textContent = busy ? "Descargando..." : "Descargar";
     }
@@ -453,8 +476,12 @@
         return;
       }
 
-      onUpdate({ state: "working", progress: null, status: "Iniciando..." });
-      const res = await window.pywebview.api.start_download(query);
+      onUpdate({
+        state: "working",
+        progress: null,
+        status: officialOnly.checked ? "Buscando versión oficial..." : "Iniciando...",
+      });
+      const res = await window.pywebview.api.start_download(query, officialOnly.checked);
       if (!res || !res.ok) {
         onUpdate({
           state: "error",

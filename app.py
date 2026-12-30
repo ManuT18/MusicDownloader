@@ -52,7 +52,7 @@ class Api:
         except Exception:
             pass
 
-    def start_download(self, query: str) -> dict:
+    def start_download(self, query: str, official_only: bool = True) -> dict:
         """Inicia la descarga de una canción en un hilo secundario."""
         text = (query or "").strip()
         if not text:
@@ -63,24 +63,36 @@ class Api:
                 return {"ok": False, "error": "Ya hay una descarga en curso."}
             self._busy = True
 
-        self._emit({"state": "working", "progress": None, "status": "Buscando canción..."})
+        self._emit({
+            "state": "working",
+            "progress": None,
+            "status": "Buscando versión oficial..." if official_only else "Buscando canción...",
+        })
 
         def _worker() -> None:
+            source_channel = ""
             try:
                 def _on_progress(pct: float, status: str) -> None:
                     val = None if pct < 5 else round(pct, 1)
                     self._emit({"state": "working", "progress": val, "status": status})
 
+                def _on_source(channel: str) -> None:
+                    nonlocal source_channel
+                    source_channel = channel
+
                 ruta = descargar_cancion(
                     text,
                     carpeta_destino=self.output_dir,
                     calidad_mp3="320",
+                    solo_oficiales=bool(official_only),
                     on_progress=_on_progress,
+                    on_source=_on_source,
                 )
+                suffix = f" · {source_channel}" if source_channel else ""
                 self._emit({
                     "state": "done",
                     "progress": 100,
-                    "status": f"Guardado: {ruta.name}",
+                    "status": f"Guardado: {ruta.name}{suffix}",
                 })
             except Exception as exc:
                 self._emit({
