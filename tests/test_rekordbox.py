@@ -23,7 +23,10 @@ class TestPathToRekordboxUri:
         assert "%20" in uri
         assert "%23" in uri
         assert " " not in uri
-        assert unquote(uri.removeprefix("file://localhost")) == track.resolve().as_posix()
+        expected_posix = track.resolve().as_posix()
+        if not expected_posix.startswith("/"):
+            expected_posix = "/" + expected_posix
+        assert unquote(uri.removeprefix("file://localhost")) == expected_posix
 
     def test_handles_windows_style_drive_path(self) -> None:
         class _FakeWindowsPath:
