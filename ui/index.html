@@ -19,6 +19,8 @@
       --muted-dark: #94a3b8;
       --input-light: #f8fafc;
       --input-dark: #0f141c;
+      --row-hover-light: #f1f5f9;
+      --row-hover-dark: #1c2330;
       --accent-light: #0284c7;
       --accent-dark: #38bdf8;
       --accent-hover-light: #0369a1;
@@ -31,6 +33,8 @@
       --success-dark: #34d399;
       --error-light: #dc2626;
       --error-dark: #fb7185;
+      --warning-light: #b45309;
+      --warning-dark: #fbbf24;
       --shadow-light: 0 12px 32px rgb(15 23 42 / 0.08);
       --shadow-dark: 0 16px 40px rgb(0 0 0 / 0.45);
 
@@ -40,12 +44,14 @@
       --text: var(--text-light);
       --muted: var(--muted-light);
       --input-bg: var(--input-light);
+      --row-hover: var(--row-hover-light);
       --accent: var(--accent-light);
       --accent-hover: var(--accent-hover-light);
       --accent-text: var(--accent-text-light);
       --track: var(--track-light);
       --success: var(--success-light);
       --error: var(--error-light);
+      --warning: var(--warning-light);
       --shadow: var(--shadow-light);
 
       color-scheme: light dark;
@@ -61,12 +67,14 @@
         --text: var(--text-dark);
         --muted: var(--muted-dark);
         --input-bg: var(--input-dark);
+        --row-hover: var(--row-hover-dark);
         --accent: var(--accent-dark);
         --accent-hover: var(--accent-hover-dark);
         --accent-text: var(--accent-text-dark);
         --track: var(--track-dark);
         --success: var(--success-dark);
         --error: var(--error-dark);
+        --warning: var(--warning-dark);
         --shadow: var(--shadow-dark);
       }
     }
@@ -79,12 +87,14 @@
         --text: light-dark(var(--text-light), var(--text-dark));
         --muted: light-dark(var(--muted-light), var(--muted-dark));
         --input-bg: light-dark(var(--input-light), var(--input-dark));
+        --row-hover: light-dark(var(--row-hover-light), var(--row-hover-dark));
         --accent: light-dark(var(--accent-light), var(--accent-dark));
         --accent-hover: light-dark(var(--accent-hover-light), var(--accent-hover-dark));
         --accent-text: light-dark(var(--accent-text-light), var(--accent-text-dark));
         --track: light-dark(var(--track-light), var(--track-dark));
         --success: light-dark(var(--success-light), var(--success-dark));
         --error: light-dark(var(--error-light), var(--error-dark));
+        --warning: light-dark(var(--warning-light), var(--warning-dark));
       }
     }
 
@@ -94,28 +104,29 @@
 
     html, body {
       margin: 0;
-      min-height: 100%;
+      height: 100%;
       background: var(--bg);
       color: var(--text);
     }
 
     body {
-      display: grid;
-      place-items: center;
-      padding: 20px;
-      user-select: none;
+      display: flex;
+      padding: 18px;
     }
 
     .card {
-      width: min(100%, 480px);
+      width: 100%;
+      max-width: 720px;
+      margin: 0 auto;
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 18px;
-      padding: 28px;
+      padding: 22px 24px;
       box-shadow: var(--shadow);
       display: flex;
       flex-direction: column;
-      gap: 20px;
+      gap: 16px;
+      min-height: 0;
     }
 
     header {
@@ -123,6 +134,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+      flex-shrink: 0;
     }
 
     .brand {
@@ -132,9 +144,9 @@
     }
 
     .logo {
-      width: 40px;
-      height: 40px;
-      border-radius: 12px;
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
       background: var(--accent);
       color: var(--accent-text);
       display: grid;
@@ -144,14 +156,14 @@
 
     h1 {
       margin: 0;
-      font-size: 1.2rem;
+      font-size: 1.15rem;
       font-weight: 700;
       letter-spacing: -0.02em;
     }
 
     .subtitle {
       margin: 2px 0 0;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       color: var(--muted);
     }
 
@@ -169,7 +181,8 @@
     form {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
+      flex-shrink: 0;
     }
 
     label.sr-only {
@@ -181,64 +194,67 @@
       white-space: nowrap;
     }
 
-    input[type="text"] {
-      width: 100%;
-      padding: 13px 14px;
+    .input-row {
+      display: flex;
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    textarea {
+      flex: 1;
+      min-height: 58px;
+      max-height: 130px;
+      resize: vertical;
+      padding: 10px 12px;
       border-radius: 12px;
       border: 1px solid var(--border);
       background: var(--input-bg);
       color: var(--text);
-      font-size: 0.95rem;
+      font-family: inherit;
+      font-size: 0.9rem;
+      line-height: 1.4;
       outline: none;
       transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
 
-    input[type="text"]::placeholder {
+    textarea::placeholder {
       color: var(--muted);
     }
 
-    input[type="text"]:focus {
+    textarea:focus {
       border-color: var(--accent);
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
-    }
-
-    input[type="text"]:disabled {
-      opacity: 0.65;
-    }
-
-    .actions {
-      display: flex;
-      gap: 10px;
     }
 
     .option-row {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      font-size: 0.85rem;
+      font-size: 0.83rem;
       color: var(--muted);
       cursor: pointer;
       width: fit-content;
     }
 
     .option-row input[type="checkbox"] {
-      width: 16px;
-      height: 16px;
+      width: 15px;
+      height: 15px;
       margin: 0;
       cursor: pointer;
     }
 
     button {
       border: none;
-      border-radius: 12px;
-      padding: 12px 16px;
-      font-size: 0.92rem;
+      border-radius: 11px;
+      padding: 10px 16px;
+      font-size: 0.88rem;
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
+      gap: 7px;
+      white-space: nowrap;
       transition: background-color 0.15s ease, opacity 0.15s ease, transform 0.08s ease;
     }
 
@@ -252,12 +268,11 @@
     }
 
     button:disabled {
-      opacity: 0.55;
+      opacity: 0.5;
       cursor: not-allowed;
     }
 
     .btn-primary {
-      flex: 1;
       background: var(--accent);
       color: var(--accent-text);
     }
@@ -276,25 +291,158 @@
       background: var(--input-bg);
     }
 
-    .progress-section {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
+    .btn-danger {
+      background: transparent;
+      color: var(--error);
+      border: 1px solid color-mix(in srgb, var(--error) 45%, transparent);
     }
+
+    .btn-danger:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--error) 12%, transparent);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 10px;
+      font-size: 0.82rem;
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      color: var(--text);
+      background: var(--row-hover);
+    }
+
+    /* Queue table */
+    .queue-wrap {
+      flex: 1;
+      min-height: 120px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: auto;
+      background: var(--input-bg);
+    }
+
+    .empty-state {
+      height: 100%;
+      min-height: 140px;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      padding: 20px;
+      color: var(--muted);
+      font-size: 0.88rem;
+      line-height: 1.5;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: 0.85rem;
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: var(--card);
+      color: var(--muted);
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th.col-song { width: 42%; }
+    th.col-status { width: 34%; }
+    th.col-progress { width: 24%; }
+
+    tbody tr {
+      border-bottom: 1px solid var(--border);
+      transition: background-color 0.12s ease;
+    }
+
+    tbody tr:last-child {
+      border-bottom: none;
+    }
+
+    tbody tr:hover {
+      background: var(--row-hover);
+    }
+
+    tbody td {
+      padding: 9px 12px;
+      vertical-align: middle;
+    }
+
+    .song-cell {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .song-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 500;
+    }
+
+    .btn-remove {
+      flex-shrink: 0;
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 0.9rem;
+      line-height: 1.2;
+      color: var(--muted);
+      background: transparent;
+      opacity: 0;
+    }
+
+    tbody tr:hover .btn-remove,
+    .btn-remove:focus-visible {
+      opacity: 1;
+    }
+
+    .btn-remove:hover:not(:disabled) {
+      color: var(--error);
+      background: color-mix(in srgb, var(--error) 12%, transparent);
+    }
+
+    .status-text {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .status-text[data-state="working"] { color: var(--accent); font-weight: 500; }
+    .status-text[data-state="done"] { color: var(--success); font-weight: 600; }
+    .status-text[data-state="error"] { color: var(--error); }
+    .status-text[data-state="cancelled"] { color: var(--warning); }
 
     progress {
       appearance: none;
       border: 0 solid;
       width: 100%;
-      height: 8px;
+      height: 7px;
       border-radius: 999px;
       background: var(--track);
       overflow: clip;
+      display: block;
       container-type: inline-size;
       --progress-bar-radius: 999px;
       --progress-bar-fill: var(--accent);
-      --progress-bar-indeterminate-size: 32%;
-      --progress-bar-indeterminate-duration: 1.4s;
+      --progress-bar-indeterminate-size: 34%;
+      --progress-bar-indeterminate-duration: 1.3s;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -303,21 +451,15 @@
       }
     }
 
-    progress[data-state="done"] {
-      --progress-bar-fill: var(--success);
-    }
-
-    progress[data-state="error"] {
-      --progress-bar-fill: var(--error);
-    }
+    progress[data-state="done"] { --progress-bar-fill: var(--success); }
+    progress[data-state="error"] { --progress-bar-fill: var(--error); }
+    progress[data-state="cancelled"] { --progress-bar-fill: var(--warning); }
 
     progress:indeterminate {
       --progress-bar-animation: progress-slide var(--progress-bar-indeterminate-duration) infinite linear;
     }
 
-    progress::-webkit-progress-bar {
-      background: transparent;
-    }
+    progress::-webkit-progress-bar { background: transparent; }
 
     progress::-webkit-progress-value {
       background: var(--progress-bar-fill);
@@ -342,22 +484,33 @@
       to { translate: 100cqi; }
     }
 
-    .status {
+    footer {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .footer-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .spacer {
+      flex: 1;
+    }
+
+    .summary {
       margin: 0;
-      min-height: 1.3em;
-      font-size: 0.85rem;
+      min-height: 1.2em;
+      font-size: 0.82rem;
       color: var(--muted);
-      overflow-wrap: anywhere;
     }
 
-    .status[data-state="done"] {
-      color: var(--success);
-      font-weight: 600;
-    }
-
-    .status[data-state="error"] {
-      color: var(--error);
-      font-weight: 500;
+    .hidden {
+      display: none !important;
     }
   </style>
 </head>
@@ -374,120 +527,275 @@
         </div>
         <div>
           <h1>MusicDownloader</h1>
-          <p class="subtitle">Escribí un tema o pegá un link de YouTube</p>
+          <p class="subtitle">Escribí una canción o pegá varias líneas (una por tema)</p>
         </div>
       </div>
       <span class="badge">MP3 · 320 kbps</span>
     </header>
 
-    <form id="download-form" novalidate>
-      <label class="sr-only" for="song-input">Canción o URL de YouTube</label>
-      <input
-        id="song-input"
-        type="text"
-        placeholder="Ej: Soda Stereo - De Música Ligera"
-        autocomplete="off"
-        autofocus
-      >
+    <form id="add-form" novalidate>
+      <label class="sr-only" for="songs-input">Canciones o URLs (una por línea)</label>
+      <div class="input-row">
+        <textarea
+          id="songs-input"
+          placeholder="Ej:&#10;Soda Stereo - De Música Ligera&#10;Daft Punk - One More Time"
+          autofocus
+        ></textarea>
+        <button id="btn-add" class="btn-secondary" type="submit">Agregar</button>
+      </div>
       <label class="option-row" for="official-only">
         <input id="official-only" type="checkbox" checked>
         <span>Solo versiones oficiales (sin en vivo, covers ni lyrics)</span>
       </label>
-      <div class="actions">
-        <button id="btn-download" class="btn-primary" type="submit">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="7 10 12 15 17 10"/>
-            <line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
-          <span id="btn-download-label">Descargar</span>
+    </form>
+
+    <section class="queue-wrap" aria-label="Cola de descargas">
+      <div id="empty-state" class="empty-state">
+        Tu cola está vacía.<br>
+        Pegá 1 o varias canciones arriba y apretá <strong>Agregar</strong> (o Ctrl+Enter).
+      </div>
+      <table id="queue-table" class="hidden">
+        <thead>
+          <tr>
+            <th class="col-song">Canción</th>
+            <th class="col-status">Estado</th>
+            <th class="col-progress">Progreso</th>
+          </tr>
+        </thead>
+        <tbody id="queue-body"></tbody>
+      </table>
+    </section>
+
+    <footer>
+      <div class="footer-actions">
+        <button id="btn-start" class="btn-primary" type="button" disabled>
+          Descargar todo
         </button>
+        <button id="btn-cancel" class="btn-danger hidden" type="button">
+          Cancelar
+        </button>
+        <button id="btn-clear" class="btn-ghost hidden" type="button">
+          Limpiar listas
+        </button>
+        <span class="spacer"></span>
         <button id="btn-folder" class="btn-secondary" type="button">
           Abrir carpeta
         </button>
       </div>
-    </form>
-
-    <section class="progress-section" aria-label="Progreso de descarga">
-      <progress id="progress" max="100" value="0" aria-label="Progreso"></progress>
-      <p id="status" class="status" role="status" aria-live="polite">Listo para descargar.</p>
-    </section>
+      <p id="summary" class="summary" role="status" aria-live="polite">
+        Listo para agregar canciones.
+      </p>
+    </footer>
   </main>
 
   <script>
-    const form = document.getElementById("download-form");
-    const input = document.getElementById("song-input");
+    const addForm = document.getElementById("add-form");
+    const songsInput = document.getElementById("songs-input");
     const officialOnly = document.getElementById("official-only");
-    const btnDownload = document.getElementById("btn-download");
-    const btnDownloadLabel = document.getElementById("btn-download-label");
+    const emptyState = document.getElementById("empty-state");
+    const queueTable = document.getElementById("queue-table");
+    const queueBody = document.getElementById("queue-body");
+    const btnStart = document.getElementById("btn-start");
+    const btnCancel = document.getElementById("btn-cancel");
+    const btnClear = document.getElementById("btn-clear");
     const btnFolder = document.getElementById("btn-folder");
-    const progress = document.getElementById("progress");
-    const statusEl = document.getElementById("status");
+    const summaryEl = document.getElementById("summary");
 
-    function setBusy(busy) {
-      input.disabled = busy;
-      officialOnly.disabled = busy;
-      btnDownload.disabled = busy;
-      btnDownloadLabel.textContent = busy ? "Descargando..." : "Descargar";
+    let state = { running: false, items: [] };
+    const rowMap = new Map();
+
+    function createRow(item) {
+      const tr = document.createElement("tr");
+      tr.dataset.id = item.id;
+
+      const tdSong = document.createElement("td");
+      const songWrap = document.createElement("div");
+      songWrap.className = "song-cell";
+      const songName = document.createElement("span");
+      songName.className = "song-name";
+      const btnRemove = document.createElement("button");
+      btnRemove.type = "button";
+      btnRemove.className = "btn-remove";
+      btnRemove.title = "Quitar de la cola";
+      btnRemove.setAttribute("aria-label", "Quitar de la cola");
+      btnRemove.textContent = "×";
+      btnRemove.addEventListener("click", () => {
+        if (window.pywebview && window.pywebview.api) {
+          window.pywebview.api.remove_song(item.id);
+        }
+      });
+      songWrap.append(songName, btnRemove);
+      tdSong.append(songWrap);
+
+      const tdStatus = document.createElement("td");
+      const statusSpan = document.createElement("span");
+      statusSpan.className = "status-text";
+      tdStatus.append(statusSpan);
+
+      const tdProgress = document.createElement("td");
+      const bar = document.createElement("progress");
+      bar.max = 100;
+      bar.value = 0;
+      bar.setAttribute("aria-label", `Progreso de ${item.query}`);
+      tdProgress.append(bar);
+
+      tr.append(tdSong, tdStatus, tdProgress);
+      return { tr, songName, statusSpan, bar, btnRemove };
     }
 
-    function onUpdate({ state, progress: value, status }) {
-      statusEl.textContent = status || "";
-      statusEl.dataset.state = state || "idle";
-      progress.dataset.state = state || "idle";
+    function updateRowDOM(refs, item) {
+      refs.songName.textContent = item.query;
+      refs.songName.title = item.query;
+      refs.statusSpan.textContent = item.status || "";
+      refs.statusSpan.title = item.status || "";
+      refs.statusSpan.dataset.state = item.state || "pending";
+      refs.bar.dataset.state = item.state || "pending";
+      refs.btnRemove.disabled = state.running && (item.state === "pending" || item.state === "working");
 
-      if (value === null || value === undefined) {
-        progress.removeAttribute("value");
+      if (item.progress === null || item.progress === undefined) {
+        refs.bar.removeAttribute("value");
       } else {
-        progress.value = value;
+        refs.bar.value = item.progress;
       }
+    }
 
-      if (state === "working") {
-        setBusy(true);
-      } else {
-        setBusy(false);
-        if (state === "done") {
-          input.select();
+    function renderSnapshot() {
+      const items = state.items || [];
+      const hasItems = items.length > 0;
+      emptyState.classList.toggle("hidden", hasItems);
+      queueTable.classList.toggle("hidden", !hasItems);
+
+      const activeIds = new Set(items.map((it) => it.id));
+      for (const [id, refs] of rowMap.entries()) {
+        if (!activeIds.has(id)) {
+          refs.tr.remove();
+          rowMap.delete(id);
         }
       }
+
+      for (const item of items) {
+        let refs = rowMap.get(item.id);
+        if (!refs) {
+          refs = createRow(item);
+          rowMap.set(item.id, refs);
+          queueBody.append(refs.tr);
+        }
+        updateRowDOM(refs, item);
+      }
+
+      updateControls();
     }
 
-    window.appUI = { onUpdate };
+    function updateControls(overrideSummary) {
+      const items = state.items || [];
+      const runnable = items.filter((it) => ["pending", "error", "cancelled"].includes(it.state)).length;
+      const done = items.filter((it) => it.state === "done").length;
+      const errors = items.filter((it) => it.state === "error").length;
+      const cancelled = items.filter((it) => it.state === "cancelled").length;
+      const clearable = done + cancelled;
 
-    form.addEventListener("submit", async (event) => {
+      officialOnly.disabled = state.running;
+      btnStart.disabled = state.running || runnable === 0;
+      btnStart.textContent = runnable > 0 ? `Descargar todo (${runnable})` : "Descargar todo";
+      btnCancel.classList.toggle("hidden", !state.running);
+      btnCancel.disabled = false;
+      btnClear.classList.toggle("hidden", state.running || clearable === 0);
+
+      if (overrideSummary) {
+        summaryEl.textContent = overrideSummary;
+      } else if (state.running) {
+        summaryEl.textContent = `Descargando en paralelo… ${done} de ${items.length} listas.`;
+      } else if (items.length === 0) {
+        summaryEl.textContent = "Listo para agregar canciones.";
+      } else {
+        const parts = [`${items.length} en cola`];
+        if (done) parts.push(`${done} listas`);
+        if (errors) parts.push(`${errors} con error`);
+        if (cancelled) parts.push(`${cancelled} canceladas`);
+        summaryEl.textContent = parts.join(" · ");
+      }
+    }
+
+    function onEvent(evt) {
+      if (evt.type === "snapshot") {
+        state = { running: Boolean(evt.running), items: evt.items || [] };
+        renderSnapshot();
+      } else if (evt.type === "item") {
+        const updated = evt.item;
+        const idx = state.items.findIndex((it) => it.id === updated.id);
+        if (idx >= 0) {
+          state.items[idx] = updated;
+        } else {
+          state.items.push(updated);
+        }
+        const refs = rowMap.get(updated.id);
+        if (refs) {
+          updateRowDOM(refs, updated);
+          updateControls();
+        } else {
+          renderSnapshot();
+        }
+      } else if (evt.type === "cancelling") {
+        btnCancel.disabled = true;
+        summaryEl.textContent = "Cancelando descargas en curso…";
+      } else if (evt.type === "finished") {
+        state = { running: false, items: evt.items || [] };
+        renderSnapshot();
+        const s = evt.summary || {};
+        const parts = [`${s.done || 0} descargadas`];
+        if (s.error) parts.push(`${s.error} con error`);
+        if (s.cancelled) parts.push(`${s.cancelled} canceladas`);
+        updateControls(`Terminado: ${parts.join(" · ")}.`);
+      }
+    }
+
+    window.appUI = { onEvent };
+
+    songsInput.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        addForm.requestSubmit();
+      }
+    });
+
+    addForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const query = input.value.trim();
-      if (!query) {
-        onUpdate({
-          state: "error",
-          progress: 0,
-          status: "Escribí el nombre de una canción o pegá un link.",
-        });
-        input.focus();
+      const raw = songsInput.value.trim();
+      if (!raw) {
+        songsInput.focus();
         return;
       }
-
       if (!window.pywebview || !window.pywebview.api) {
-        onUpdate({
-          state: "error",
-          progress: 0,
-          status: "La app de escritorio no está conectada.",
-        });
+        summaryEl.textContent = "La app de escritorio no está conectada.";
         return;
       }
+      const res = await window.pywebview.api.add_songs(raw);
+      if (res && res.ok) {
+        songsInput.value = "";
+        songsInput.focus();
+      } else if (res && res.error) {
+        summaryEl.textContent = res.error;
+      }
+    });
 
-      onUpdate({
-        state: "working",
-        progress: null,
-        status: officialOnly.checked ? "Buscando versión oficial..." : "Iniciando...",
-      });
-      const res = await window.pywebview.api.start_download(query, officialOnly.checked);
-      if (!res || !res.ok) {
-        onUpdate({
-          state: "error",
-          progress: 0,
-          status: (res && res.error) || "No se pudo iniciar la descarga.",
-        });
+    btnStart.addEventListener("click", async () => {
+      if (window.pywebview && window.pywebview.api) {
+        const res = await window.pywebview.api.start_queue(officialOnly.checked);
+        if (res && !res.ok && res.error) {
+          summaryEl.textContent = res.error;
+        }
+      }
+    });
+
+    btnCancel.addEventListener("click", async () => {
+      if (window.pywebview && window.pywebview.api) {
+        await window.pywebview.api.cancel_queue();
+      }
+    });
+
+    btnClear.addEventListener("click", async () => {
+      if (window.pywebview && window.pywebview.api) {
+        await window.pywebview.api.clear_finished();
       }
     });
 

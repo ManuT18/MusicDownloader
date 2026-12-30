@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
+import threading
 from typing import Callable
 import unicodedata
 
@@ -20,6 +21,10 @@ _INVALID_FILENAME_RE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 ProgressCallback = Callable[[float, str], None]
 SourceCallback = Callable[[str], None]
+
+
+class CanceladoError(RuntimeError):
+    """Se lanza cuando el usuario cancela una descarga en curso."""
 
 # Grabaciones en vivo (se descartan salvo que el usuario pida una versión en vivo)
 _PALABRAS_EN_VIVO = (
@@ -310,22 +315,35 @@ def descargar_cancion(
     solo_oficiales: bool = True,
     on_progress: ProgressCallback | None = None,
     on_source: SourceCallback | None = None,
+    cancel_event: threading.Event | None = None,
+    ffmpeg_semaphore: threading.Semaphore | None = None,
+    file_lock: threading.Lock | None = None,
 ) -> Path:
     """Busca (si no es URL) y descarga 1 sola canción en MP3.
 
-    Si ``solo_oficiales`` es True, exige una fuente oficial (Topic, VEVO, sello
-    o canal verificado coincidente con la canción).
+    Separa la descarga de red de la conversión FFmpeg para permitir descargas
+    en paralelo controladas con ``ffmpeg_semaphore`` y cancelación con ``cancel_event``.
     """
+    import contextlib
+    import os
+    import subprocess
+
+    def _check_cancel() -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise CanceladoError("Cancelado")
+
     texto = consulta_o_url.strip()
     if not texto:
         raise ValueError("Escribí el nombre de una canción o pegá una URL.")
 
-    if not shutil.which("ffmpeg"):
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
         raise RuntimeError(
             "FFmpeg no está instalado o no está en el PATH. "
             "En Windows instalalo con: winget install Gyan.FFmpeg"
         )
 
+    _check_cancel()
     destino = Path(carpeta_destino)
     destino.mkdir(parents=True, exist_ok=True)
 
@@ -339,6 +357,7 @@ def descargar_cancion(
             on_progress(5.0, "Buscando versión oficial..." if solo_oficiales else "Buscando...")
 
         entries = _buscar_candidatos(texto, cantidad=8)
+        _check_cancel()
         mejor = elegir_mejor_resultado(entries, consulta=texto, solo_oficiales=solo_oficiales)
 
         # Segundo intento dirigido a canales Topic si el primero no trajo oficial
@@ -346,6 +365,7 @@ def descargar_cancion(
             if on_progress:
                 on_progress(8.0, "Buscando en canales oficiales...")
             entries_topic = _buscar_candidatos(f"{texto} topic", cantidad=6)
+            _check_cancel()
             mejor = elegir_mejor_resultado(entries_topic, consulta=texto, solo_oficiales=True)
 
         if not mejor:
@@ -362,21 +382,23 @@ def descargar_cancion(
         if on_source and canal_fuente:
             on_source(canal_fuente)
 
-    # 2. Descargar y convertir dentro de una carpeta temporal aislada
-    tmp_dir = Path(tempfile.mkdtemp(prefix="md_step1_"))
+    _check_cancel()
+
+    # 2. Descargar audio crudo en una carpeta temporal aislada (red en paralelo)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="md_dl_"))
     try:
         def _hook(data: dict) -> None:
+            _check_cancel()
             if not on_progress:
                 return
             estado = data.get("status")
             if estado == "downloading":
                 total = data.get("total_bytes") or data.get("total_bytes_estimate") or 0
                 bajado = data.get("downloaded_bytes") or 0
-                pct = (bajado / total * 85.0) if total > 0 else 15.0
-                label = f"Descargando ({canal_fuente})..." if canal_fuente else "Descargando..."
-                on_progress(min(85.0, pct), label)
+                pct = (bajado / total * 80.0) if total > 0 else 15.0
+                on_progress(min(80.0, pct), "Descargando...")
             elif estado == "finished":
-                on_progress(90.0, "Convirtiendo a MP3...")
+                on_progress(82.0, "Esperando conversión...")
 
         opciones = {
             "format": "bestaudio/best",
@@ -387,21 +409,52 @@ def descargar_cancion(
             "noprogress": True,
             "retries": 3,
             "progress_hooks": [_hook],
-            "postprocessors": [
-                {
-                    "key": "FFmpegExtractAudio",
-                    "preferredcodec": "mp3",
-                    "preferredquality": calidad_mp3,
-                }
-            ],
         }
 
         with yt_dlp.YoutubeDL(opciones) as ydl:
             info_final = ydl.extract_info(url_objetivo, download=True)
 
-        mp3_tmp = tmp_dir / "audio.mp3"
-        if not mp3_tmp.exists():
-            raise RuntimeError("No se generó el archivo MP3.")
+        _check_cancel()
+
+        crudo = next(
+            (
+                f
+                for f in tmp_dir.iterdir()
+                if f.is_file() and f.name.startswith("audio.") and f.suffix.lower() not in (".part", ".ytdl", ".temp")
+            ),
+            None,
+        )
+        if crudo is None:
+            raise RuntimeError("No se descargó el audio.")
+
+        # 3. Convertir a MP3 bajo el semáforo de FFmpeg (CPU controlada)
+        mp3_tmp = tmp_dir / "output.mp3"
+        sem_ctx = ffmpeg_semaphore if ffmpeg_semaphore is not None else contextlib.nullcontext()
+        with sem_ctx:
+            _check_cancel()
+            if on_progress:
+                on_progress(88.0, "Convirtiendo a MP3...")
+            cmd = [
+                ffmpeg_bin,
+                "-y",
+                "-i",
+                str(crudo),
+                "-vn",
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                f"{calidad_mp3}k",
+                str(mp3_tmp),
+            ]
+            kwargs: dict = {}
+            if os.name == "nt":
+                kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, **kwargs)
+            if proc.returncode != 0 or not mp3_tmp.exists():
+                tail = (proc.stderr or "").strip().splitlines()[-2:]
+                raise RuntimeError("Error FFmpeg: " + " | ".join(tail))
+
+        _check_cancel()
 
         if not canal_fuente and info_final:
             canal_fuente = _canal_de(info_final)
@@ -409,13 +462,17 @@ def descargar_cancion(
                 on_source(canal_fuente)
 
         titulo = titulo_sugerido or str((info_final or {}).get("title") or "cancion")
-        ruta_final = destino / f"{nombre_seguro(titulo)}.mp3"
-        contador = 2
-        while ruta_final.exists():
-            ruta_final = destino / f"{nombre_seguro(titulo)} ({contador}).mp3"
-            contador += 1
+        nombre_base = nombre_seguro(titulo)
 
-        shutil.move(str(mp3_tmp), str(ruta_final))
+        lock_ctx = file_lock if file_lock is not None else contextlib.nullcontext()
+        with lock_ctx:
+            ruta_final = destino / f"{nombre_base}.mp3"
+            contador = 2
+            while ruta_final.exists():
+                ruta_final = destino / f"{nombre_base} ({contador}).mp3"
+                contador += 1
+            shutil.move(str(mp3_tmp), str(ruta_final))
+
         if on_progress:
             on_progress(100.0, "Completado")
         return ruta_final
