@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>MusicDownloader</title>
+  <style>
+    :root {
+      --bg-light: #f4f6fa;
+      --bg-dark: #0e1116;
+      --card-light: #ffffff;
+      --card-dark: #161b22;
+      --border-light: #e2e8f0;
+      --border-dark: #272f3d;
+      --text-light: #0f172a;
+      --text-dark: #f1f5f9;
+      --muted-light: #64748b;
+      --muted-dark: #94a3b8;
+      --input-light: #f8fafc;
+      --input-dark: #0f141c;
+      --accent-light: #0284c7;
+      --accent-dark: #38bdf8;
+      --accent-hover-light: #0369a1;
+      --accent-hover-dark: #0ea5e9;
+      --accent-text-light: #ffffff;
+      --accent-text-dark: #082f49;
+      --track-light: #e2e8f0;
+      --track-dark: #242c3a;
+      --success-light: #059669;
+      --success-dark: #34d399;
+      --error-light: #dc2626;
+      --error-dark: #fb7185;
+      --shadow-light: 0 12px 32px rgb(15 23 42 / 0.08);
+      --shadow-dark: 0 16px 40px rgb(0 0 0 / 0.45);
+
+      --bg: var(--bg-light);
+      --card: var(--card-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --input-bg: var(--input-light);
+      --accent: var(--accent-light);
+      --accent-hover: var(--accent-hover-light);
+      --accent-text: var(--accent-text-light);
+      --track: var(--track-light);
+      --success: var(--success-light);
+      --error: var(--error-light);
+      --shadow: var(--shadow-light);
+
+      color-scheme: light dark;
+      accent-color: var(--accent);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --card: var(--card-dark);
+        --border: var(--border-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --input-bg: var(--input-dark);
+        --accent: var(--accent-dark);
+        --accent-hover: var(--accent-hover-dark);
+        --accent-text: var(--accent-text-dark);
+        --track: var(--track-dark);
+        --success: var(--success-dark);
+        --error: var(--error-dark);
+        --shadow: var(--shadow-dark);
+      }
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --card: light-dark(var(--card-light), var(--card-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --input-bg: light-dark(var(--input-light), var(--input-dark));
+        --accent: light-dark(var(--accent-light), var(--accent-dark));
+        --accent-hover: light-dark(var(--accent-hover-light), var(--accent-hover-dark));
+        --accent-text: light-dark(var(--accent-text-light), var(--accent-text-dark));
+        --track: light-dark(var(--track-light), var(--track-dark));
+        --success: light-dark(var(--success-light), var(--success-dark));
+        --error: light-dark(var(--error-light), var(--error-dark));
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      user-select: none;
+    }
+
+    .card {
+      width: min(100%, 480px);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: var(--accent);
+      color: var(--accent-text);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      margin: 2px 0 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    label.sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 13px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--input-bg);
+      color: var(--text);
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    input[type="text"]::placeholder {
+      color: var(--muted);
+    }
+
+    input[type="text"]:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+    }
+
+    input[type="text"]:disabled {
+      opacity: 0.65;
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+    }
+
+    button {
+      border: none;
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: background-color 0.15s ease, opacity 0.15s ease, transform 0.08s ease;
+    }
+
+    button:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      flex: 1;
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--input-bg);
+    }
+
+    .progress-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    progress {
+      appearance: none;
+      border: 0 solid;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--track);
+      overflow: clip;
+      container-type: inline-size;
+      --progress-bar-radius: 999px;
+      --progress-bar-fill: var(--accent);
+      --progress-bar-indeterminate-size: 32%;
+      --progress-bar-indeterminate-duration: 1.4s;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      progress {
+        --progress-bar-indeterminate-duration: 8s;
+      }
+    }
+
+    progress[data-state="done"] {
+      --progress-bar-fill: var(--success);
+    }
+
+    progress[data-state="error"] {
+      --progress-bar-fill: var(--error);
+    }
+
+    progress:indeterminate {
+      --progress-bar-animation: progress-slide var(--progress-bar-indeterminate-duration) infinite linear;
+    }
+
+    progress::-webkit-progress-bar {
+      background: transparent;
+    }
+
+    progress::-webkit-progress-value {
+      background: var(--progress-bar-fill);
+      border-radius: var(--progress-bar-radius);
+      transition: inline-size 0.25s ease;
+      animation: var(--progress-bar-animation, revert-rule);
+    }
+
+    progress::-moz-progress-bar {
+      background: var(--progress-bar-fill);
+      border-radius: var(--progress-bar-radius);
+      transition: inline-size 0.25s ease;
+      animation: var(--progress-bar-animation, revert-rule);
+    }
+
+    @keyframes progress-slide {
+      from, to {
+        inline-size: var(--progress-bar-indeterminate-size);
+        margin-right: auto;
+      }
+      from { translate: -100%; }
+      to { translate: 100cqi; }
+    }
+
+    .status {
+      margin: 0;
+      min-height: 1.3em;
+      font-size: 0.85rem;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+
+    .status[data-state="done"] {
+      color: var(--success);
+      font-weight: 600;
+    }
+
+    .status[data-state="error"] {
+      color: var(--error);
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <header>
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18V5l12-2v13"/>
+            <circle cx="6" cy="18" r="3"/>
+            <circle cx="18" cy="16" r="3"/>
+          </svg>
+        </div>
+        <div>
+          <h1>MusicDownloader</h1>
+          <p class="subtitle">Escribí un tema o pegá un link de YouTube</p>
+        </div>
+      </div>
+      <span class="badge">MP3 · 320 kbps</span>
+    </header>
+
+    <form id="download-form" novalidate>
+      <label class="sr-only" for="song-input">Canción o URL de YouTube</label>
+      <input
+        id="song-input"
+        type="text"
+        placeholder="Ej: Soda Stereo - De Música Ligera"
+        autocomplete="off"
+        autofocus
+      >
+      <div class="actions">
+        <button id="btn-download" class="btn-primary" type="submit">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span id="btn-download-label">Descargar</span>
+        </button>
+        <button id="btn-folder" class="btn-secondary" type="button">
+          Abrir carpeta
+        </button>
+      </div>
+    </form>
+
+    <section class="progress-section" aria-label="Progreso de descarga">
+      <progress id="progress" max="100" value="0" aria-label="Progreso"></progress>
+      <p id="status" class="status" role="status" aria-live="polite">Listo para descargar.</p>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById("download-form");
+    const input = document.getElementById("song-input");
+    const btnDownload = document.getElementById("btn-download");
+    const btnDownloadLabel = document.getElementById("btn-download-label");
+    const btnFolder = document.getElementById("btn-folder");
+    const progress = document.getElementById("progress");
+    const statusEl = document.getElementById("status");
+
+    function setBusy(busy) {
+      input.disabled = busy;
+      btnDownload.disabled = busy;
+      btnDownloadLabel.textContent = busy ? "Descargando..." : "Descargar";
+    }
+
+    function onUpdate({ state, progress: value, status }) {
+      statusEl.textContent = status || "";
+      statusEl.dataset.state = state || "idle";
+      progress.dataset.state = state || "idle";
+
+      if (value === null || value === undefined) {
+        progress.removeAttribute("value");
+      } else {
+        progress.value = value;
+      }
+
+      if (state === "working") {
+        setBusy(true);
+      } else {
+        setBusy(false);
+        if (state === "done") {
+          input.select();
+        }
+      }
+    }
+
+    window.appUI = { onUpdate };
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const query = input.value.trim();
+      if (!query) {
+        onUpdate({
+          state: "error",
+          progress: 0,
+          status: "Escribí el nombre de una canción o pegá un link.",
+        });
+        input.focus();
+        return;
+      }
+
+      if (!window.pywebview || !window.pywebview.api) {
+        onUpdate({
+          state: "error",
+          progress: 0,
+          status: "La app de escritorio no está conectada.",
+        });
+        return;
+      }
+
+      onUpdate({ state: "working", progress: null, status: "Iniciando..." });
+      const res = await window.pywebview.api.start_download(query);
+      if (!res || !res.ok) {
+        onUpdate({
+          state: "error",
+          progress: 0,
+          status: (res && res.error) || "No se pudo iniciar la descarga.",
+        });
+      }
+    });
+
+    btnFolder.addEventListener("click", async () => {
+      if (window.pywebview && window.pywebview.api) {
+        await window.pywebview.api.open_folder();
+      }
+    });
+  </script>
+</body>
+</html>

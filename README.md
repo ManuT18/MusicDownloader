@@ -6,13 +6,22 @@ Aplicación de escritorio para descargar y organizar música (MP3 320 kbps por d
 
 - [x] **Paso 0:** Repo limpio y base mínima.
 - [x] **Paso 1:** Descargar 1 sola canción (motor mínimo por consola).
-- [ ] **Paso 2:** Primera ventana mínima y moderna (`pywebview`).
+- [x] **Paso 2:** Primera ventana mínima y moderna (`pywebview`).
 - [ ] **Paso 3:** Cola de varias canciones con progreso.
 - [ ] **Paso 4:** Importar CSV y evitar repetidos.
 - [ ] **Paso 5:** Tags limpios, carátula y subgéneros en carpetas.
 - [ ] **Paso 6:** Mi Música y exportación a rekordbox.
 - [ ] **Paso 7:** Ajustes mínimos y tema oscuro/claro.
 - [ ] **Paso 8:** Tests, `.exe` y GitHub Actions.
+
+## Cómo probarlo
+
+```powershell
+pip install -r requirements.txt
+python app.py
+```
+
+*(Requiere tener `ffmpeg` instalado: `winget install Gyan.FFmpeg`.)*
 
 ## Licencia
 
