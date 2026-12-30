@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """MusicDownloader - Desktop DJ music downloader and library organizer."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
