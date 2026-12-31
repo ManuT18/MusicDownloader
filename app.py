@@ -27,6 +27,7 @@ from history import HistorialDescargas, clave_consulta, clave_url
 
 BASE_DIR = Path(__file__).resolve().parent
 UI_FILE = BASE_DIR / "ui" / "index.html"
+ICON_FILE = BASE_DIR / "assets" / "icon.ico"
 DEFAULT_OUTPUT_DIR = BASE_DIR / "descargas"
 
 MAX_HILOS_RED = 4
@@ -542,7 +543,8 @@ def main() -> int:
         background_color=initial_bg,
     )
     api.attach_window(window)
-    webview.start(debug=False)
+    icon_arg = str(ICON_FILE) if ICON_FILE.is_file() else None
+    webview.start(debug=False, icon=icon_arg)
     return 0
 
 
