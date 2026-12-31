@@ -1253,6 +1253,35 @@
       text-align: right;
     }
 
+    .lib-loading {
+      height: 100%;
+      min-height: 160px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 24px;
+      text-align: center;
+    }
+
+    .lib-loading progress {
+      width: min(260px, 80%);
+    }
+
+    .lib-loading-title {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text);
+    }
+
+    .lib-loading-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
     @media (max-width: 600px) {
       .lib-folder-row {
         grid-template-columns: 24px 1fr 18px;
@@ -1471,6 +1500,11 @@
           <span>ESTADO</span>
         </div>
         <div class="queue-scroll">
+          <div id="lib-loading" class="lib-loading hidden" role="status" aria-live="polite">
+            <div class="lib-loading-title">ESCANEANDO CARPETA…</div>
+            <progress max="100" aria-label="Escaneando carpeta"></progress>
+            <div class="lib-loading-sub">Leyendo subcarpetas, tags ID3 y buscando duplicados</div>
+          </div>
           <div id="lib-empty" class="empty-state">
             <p>Sin canciones escaneadas.<br>Tocá <strong>↻ ESCANEAR</strong> para revisar tu carpeta <code>descargas/</code>.</p>
           </div>
@@ -1989,6 +2023,7 @@
     const libSearch = document.getElementById("lib-search");
     const btnLibScan = document.getElementById("btn-lib-scan");
     const libSelectAll = document.getElementById("lib-select-all");
+    const libLoading = document.getElementById("lib-loading");
     const libEmpty = document.getElementById("lib-empty");
     const libList = document.getElementById("lib-list");
     const libCntTotal = document.getElementById("lib-cnt-total");
@@ -2091,6 +2126,7 @@
       search: "",
       selected: new Set(),
       scannedOnce: false,
+      scanning: false,
       confirmDeleteTimer: null,
       confirmingDelete: false,
     };
@@ -2348,6 +2384,7 @@
     }
 
     function renderLibrary() {
+      if (libState.scanning) return;
       renderBreadcrumb();
       const browseFolders = isFolderBrowseActive();
       const { folders, files } = browseFolders ? getCurrentFolderEntries() : { folders: [], files: getVisibleLibraryTracks() };
@@ -2436,18 +2473,38 @@
       updateLibControls(visible);
     }
 
+    function setLibScanning(active) {
+      libState.scanning = active;
+      btnLibScan.disabled = active;
+      btnLibScan.textContent = active ? "ESCANEANDO…" : "↻ ESCANEAR";
+      libLoading.classList.toggle("hidden", !active);
+      if (active) {
+        libEmpty.classList.add("hidden");
+        libList.classList.add("hidden");
+        btnLibApplyGenre.disabled = true;
+        btnLibDelete.disabled = true;
+        btnLibExport.disabled = true;
+        libSelectAll.disabled = true;
+      } else {
+        btnLibExport.disabled = false;
+        libSelectAll.disabled = false;
+      }
+    }
+
     async function scanLibrary(noticeAfter) {
       const api = getApi();
       if (!api || !api.scan_library) {
         libSummary.textContent = "La app de escritorio no está conectada.";
         return;
       }
-      btnLibScan.disabled = true;
+      setLibScanning(true);
       libSummary.textContent = "Escaneando carpeta de descargas…";
       try {
         const res = await api.scan_library();
         if (!res || !res.ok) {
           libSummary.textContent = (res && res.error) || "No se pudo escanear la biblioteca.";
+          setLibScanning(false);
+          renderLibrary();
           return;
         }
         libState.scannedOnce = true;
@@ -2463,10 +2520,13 @@
         }
         resetDeleteConfirm();
         updateLibGenreOptions();
+        setLibScanning(false);
         renderLibrary();
         libSummary.textContent = noticeAfter || `Escaneo listo: ${libState.stats.total} pistas (${libState.stats.corrupt} corruptas, ${libState.stats.duplicate_groups} grupos duplicados).`;
-      } finally {
-        btnLibScan.disabled = false;
+      } catch (_) {
+        setLibScanning(false);
+        renderLibrary();
+        libSummary.textContent = "Error al escanear la carpeta.";
       }
     }
 
