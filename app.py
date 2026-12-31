@@ -457,9 +457,9 @@ def main() -> int:
         title="MusicDownloader",
         url=UI_FILE.as_uri(),
         js_api=api,
-        width=680,
-        height=560,
-        min_size=(540, 440),
+        width=760,
+        height=620,
+        min_size=(340, 420),
         background_color="#0e1116",
     )
     api.attach_window(window)
