@@ -884,7 +884,7 @@
         <textarea
           id="songs-input"
           class="songs-input"
-          placeholder="Pegá una canción o varias líneas (una por tema), o soltá un .csv…"
+          placeholder="Pegá canciones, link de playlist (YouTube / YT Music / Spotify / Deezer) o soltá un .csv…"
           autofocus
         ></textarea>
         <label class="sr-only" for="genre-input">Género opcional</label>
@@ -967,6 +967,7 @@
     const songsInput = document.getElementById("songs-input");
     const genreInput = document.getElementById("genre-input");
     const officialOnly = document.getElementById("official-only");
+    const btnAdd = document.getElementById("btn-add");
     const btnCsv = document.getElementById("btn-csv");
     const btnTheme = document.getElementById("btn-theme");
     const btnStart = document.getElementById("btn-start");
@@ -1015,7 +1016,13 @@
       parts.push(added > 0 ? `${added} ${added === 1 ? "agregada" : "agregadas"}` : "Sin canciones nuevas");
       if (dups > 0) parts.push(`${dups} ${dups === 1 ? "repetida" : "repetidas"}`);
       if (already > 0) parts.push(`${already} ya ${already === 1 ? "descargada" : "descargadas"}`);
-      return `${prefix}${parts.join(" · ")}.`;
+      let text = `${prefix}${parts.join(" · ")}.`;
+      if (res.warnings && res.warnings.length) {
+        text += ` Aviso: ${res.warnings[0]}`;
+      } else if (res.playlist_errors && res.playlist_errors.length) {
+        text += ` Error en link: ${res.playlist_errors[0]}`;
+      }
+      return text;
     }
 
     function setCounter(el, count, label) {
@@ -1299,13 +1306,22 @@
         showNotice("La app de escritorio no está conectada.");
         return;
       }
-      const res = await api.add_songs(raw, genreInput.value.trim());
-      if (res && res.ok) {
-        if (res.added > 0) songsInput.value = "";
-        songsInput.focus();
-        showNotice(formatAddSummary(res));
-      } else if (res && res.error) {
-        showNotice(res.error);
+      const mayExpandPlaylist = /\/playlist|\/sets\/|\/album\/|open\.spotify\.com|deezer\.com/i.test(raw);
+      btnAdd.disabled = true;
+      if (mayExpandPlaylist) {
+        showNotice("Leyendo playlist…");
+      }
+      try {
+        const res = await api.add_songs(raw, genreInput.value.trim());
+        if (res && res.ok) {
+          if (res.added > 0) songsInput.value = "";
+          songsInput.focus();
+          showNotice(formatAddSummary(res));
+        } else if (res && res.error) {
+          showNotice(res.error);
+        }
+      } finally {
+        btnAdd.disabled = false;
       }
     });
 

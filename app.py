@@ -26,6 +26,7 @@ from downloader import (
     es_error_reintentable,
 )
 from history import HistorialDescargas, clave_consulta, clave_url
+from playlist_import import es_url_expandible, resolver_url_playlist
 
 BASE_DIR = Path(__file__).resolve().parent
 UI_FILE = BASE_DIR / "ui" / "index.html"
@@ -268,12 +269,39 @@ class Api:
         }
 
     def add_songs(self, raw_text: str, genre: str = "") -> dict:
-        """Agrega una o varias canciones (una por línea) a la cola con género opcional."""
+        """Agrega canciones, URLs directas o playlists (YT/YT Music/SC/Bandcamp/Deezer/Spotify)."""
         lines = [line.strip() for line in (raw_text or "").splitlines() if line.strip()]
         if not lines:
             return {"ok": False, "error": "Escribí o pegá al menos una canción."}
+
         clean_genre = str(genre or "").strip()
-        return self._add_entries([{"query": q, "genre": clean_genre} for q in lines], source="manual")
+        entries: list[dict] = []
+        warnings: list[str] = []
+        playlist_errors: list[str] = []
+
+        for line in lines:
+            if es_url_expandible(line):
+                try:
+                    resolved = resolver_url_playlist(line)
+                    for q in resolved.get("queries") or []:
+                        entries.append({"query": q, "genre": clean_genre})
+                    if resolved.get("warning"):
+                        warnings.append(str(resolved["warning"]))
+                except Exception as exc:
+                    playlist_errors.append(str(exc))
+            else:
+                entries.append({"query": line, "genre": clean_genre})
+
+        if not entries:
+            msg = playlist_errors[0] if playlist_errors else "No se encontraron canciones para agregar."
+            return {"ok": False, "error": msg, "playlist_errors": playlist_errors}
+
+        res = self._add_entries(entries, source="manual")
+        if warnings:
+            res["warnings"] = warnings
+        if playlist_errors:
+            res["playlist_errors"] = playlist_errors
+        return res
 
     def set_item_genre(self, item_id: str, genre: str) -> dict:
         """Actualiza el género de una canción editable (pendiente, error o cancelada)."""
