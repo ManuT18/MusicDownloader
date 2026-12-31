@@ -116,14 +116,14 @@ def _coincide_en_disco(base: Path, referencia: str) -> str | None:
     # Solo comparar título suelto cuando tiene >= 2 palabras para evitar falsos positivos
     permitir_title_part = len(title_part.split()) >= 2
 
-    for mp3 in sorted(base.glob("*.mp3")):
+    for mp3 in sorted(base.rglob("*.mp3")):
         stem_norm = limpiar_nombre_archivo(mp3.stem)
         if not stem_norm:
             continue
         if ref_norm and stem_norm == ref_norm:
-            return mp3.name
+            return mp3.relative_to(base).as_posix()
         if permitir_title_part and stem_norm == title_part:
-            return mp3.name
+            return mp3.relative_to(base).as_posix()
     return None
 
 

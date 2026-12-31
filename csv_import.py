@@ -55,7 +55,17 @@ _URL_HEADERS = (
     "uri",
 )
 
-_KNOWN_HEADERS = frozenset(_ARTIST_HEADERS + _TITLE_HEADERS + _QUERY_HEADERS + _URL_HEADERS)
+_GENRE_HEADERS = (
+    "genre",
+    "genres",
+    "genero",
+    "subgenero",
+    "style",
+    "estilo",
+    "mood",
+)
+
+_KNOWN_HEADERS = frozenset(_ARTIST_HEADERS + _TITLE_HEADERS + _QUERY_HEADERS + _URL_HEADERS + _GENRE_HEADERS)
 _ENCODINGS = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
 _DOWNLOADABLE_HOSTS = (
     "youtube.com",
@@ -136,31 +146,33 @@ def _tiene_encabezado(primera_fila: list[str]) -> bool:
     return any(normalizar_texto(c) in _KNOWN_HEADERS for c in primera_fila)
 
 
-def _resolver_fila_con_encabezado(row: list[str], indices: dict[str, int | None]) -> str:
+def _resolver_fila_con_encabezado(row: list[str], indices: dict[str, int | None]) -> tuple[str, str]:
     artist_val = _celda(row, indices["artist"])
     title_val = _celda(row, indices["title"])
     query_val = _celda(row, indices["query"])
     url_val = _celda(row, indices["url"])
+    genre_val = _celda(row, indices["genre"])
 
     # Priorizar "Artista - Título" para que el filtro de versiones oficiales funcione bien
     if title_val:
-        return _combinar_artista_titulo(artist_val, title_val)
+        return _combinar_artista_titulo(artist_val, title_val), genre_val
     if query_val:
-        return query_val
+        return query_val, genre_val
     if _es_url_descargable(url_val):
-        return url_val
+        return url_val, genre_val
     if url_val and not url_val.lower().startswith(("http://", "https://", "spotify:")):
-        return url_val
-    return ""
+        return url_val, genre_val
+    return "", ""
 
 
-def _extraer_con_encabezado(filas: list[list[str]]) -> tuple[list[str], int, int, str]:
+def _extraer_con_encabezado(filas: list[list[str]]) -> tuple[list[dict[str, str]], int, int, str]:
     headers_norm = [normalizar_texto(c) for c in filas[0]]
     indices = {
         "artist": _encontrar_indice(headers_norm, _ARTIST_HEADERS),
         "title": _encontrar_indice(headers_norm, _TITLE_HEADERS),
         "query": _encontrar_indice(headers_norm, _QUERY_HEADERS),
         "url": _encontrar_indice(headers_norm, _URL_HEADERS),
+        "genre": _encontrar_indice(headers_norm, _GENRE_HEADERS),
     }
 
     if indices["title"] is not None or indices["artist"] is not None:
@@ -172,22 +184,22 @@ def _extraer_con_encabezado(filas: list[list[str]]) -> tuple[list[str], int, int
     else:
         formato = "con encabezado"
 
-    queries: list[str] = []
+    entries: list[dict[str, str]] = []
     skipped_empty = 0
     datos = filas[1:]
     for row in datos:
-        consulta = _resolver_fila_con_encabezado(row, indices)
+        consulta, genero = _resolver_fila_con_encabezado(row, indices)
         if consulta:
-            queries.append(consulta)
+            entries.append({"query": consulta, "genre": genero})
         else:
             skipped_empty += 1
-    return queries, len(datos), skipped_empty, formato
+    return entries, len(datos), skipped_empty, formato
 
 
-def _extraer_sin_encabezado(filas: list[list[str]]) -> tuple[list[str], int, int, str]:
+def _extraer_sin_encabezado(filas: list[list[str]]) -> tuple[list[dict[str, str]], int, int, str]:
     primera_cols = sum(1 for c in filas[0] if c.strip())
     formato = "sin encabezado (2 columnas)" if primera_cols >= 2 else "sin encabezado (1 columna)"
-    queries: list[str] = []
+    entries: list[dict[str, str]] = []
     skipped_empty = 0
 
     for row in filas:
@@ -196,12 +208,12 @@ def _extraer_sin_encabezado(filas: list[list[str]]) -> tuple[list[str], int, int
             skipped_empty += 1
             continue
         if len(no_vacias) == 1:
-            queries.append(no_vacias[0])
+            entries.append({"query": no_vacias[0], "genre": ""})
             continue
         url_col = next((c for c in no_vacias if _es_url_descargable(c)), "")
-        queries.append(url_col or _combinar_artista_titulo(no_vacias[0], no_vacias[1]))
+        entries.append({"query": url_col or _combinar_artista_titulo(no_vacias[0], no_vacias[1]), "genre": ""})
 
-    return queries, len(filas), skipped_empty, formato
+    return entries, len(filas), skipped_empty, formato
 
 
 def parsear_csv_bytes(raw: bytes, filename: str = "archivo.csv", *, path: str = "") -> dict:
@@ -216,20 +228,22 @@ def parsear_csv_bytes(raw: bytes, filename: str = "archivo.csv", *, path: str = 
             "path": path,
             "filename": filename,
             "queries": [],
+            "entries": [],
             "total_rows": 0,
             "skipped_empty": 0,
             "format": "vacío",
         }
 
     if _tiene_encabezado(filas[0]):
-        queries, total_rows, skipped_empty, formato = _extraer_con_encabezado(filas)
+        entries, total_rows, skipped_empty, formato = _extraer_con_encabezado(filas)
     else:
-        queries, total_rows, skipped_empty, formato = _extraer_sin_encabezado(filas)
+        entries, total_rows, skipped_empty, formato = _extraer_sin_encabezado(filas)
 
     return {
         "path": path,
         "filename": filename,
-        "queries": queries,
+        "queries": [e["query"] for e in entries],
+        "entries": entries,
         "total_rows": total_rows,
         "skipped_empty": skipped_empty,
         "format": formato,
