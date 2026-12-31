@@ -75,7 +75,7 @@ class TestV1Hardening(unittest.TestCase):
             self.assertEqual(scan["stats"]["corrupt"], 0)
 
             move_res = cambiar_genero_archivos(out, ["Pop/Two.m4a", "House/Three.flac", "Techno/Four.wav"], "Club")
-            self.assertTrue(move_res["ok"])
+            self.assertTrue(move_res["ok"], move_res)
             self.assertTrue((out / "Club" / "Two.m4a").is_file())
             self.assertTrue((out / "Club" / "Three.flac").is_file())
             self.assertTrue((out / "Club" / "Four.wav").is_file())

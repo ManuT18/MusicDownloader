@@ -169,7 +169,7 @@ class TestLibraryActions(unittest.TestCase):
                 "French House",
                 history=history,
             )
-            self.assertTrue(res["ok"])
+            self.assertTrue(res["ok"], res)
             self.assertEqual(len(res["updated"]), 1)
             self.assertEqual(res["updated"][0]["new"], "French House/One More Time.mp3")
             self.assertFalse((out / "House").exists())  # Carpeta vieja vacía eliminada
@@ -238,7 +238,7 @@ class TestLibraryActions(unittest.TestCase):
             self.assertEqual(scan["stats"]["total"], 1)
 
             upd = api.bulk_set_genre(["House/One More Time.mp3"], "French House")
-            self.assertTrue(upd["ok"])
+            self.assertTrue(upd["ok"], upd)
             self.assertEqual(upd["updated"][0]["new"], "French House/One More Time.mp3")
 
             exp = api.export_to_rekordbox(["m3u8", "xml"])

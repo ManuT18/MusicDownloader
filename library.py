@@ -297,7 +297,7 @@ def cambiar_genero_archivos(
     file_lock: threading.Lock | None = None,
 ) -> dict:
     """Actualiza el tag ``TCON`` y mueve los MP3 seleccionados a ``<output_dir>/<Género>/``."""
-    base = Path(output_dir)
+    base = Path(output_dir).resolve()
     genero_limpio = str(nuevo_genero or "").strip()[:60]
     carpeta_destino = base / nombre_seguro(genero_limpio, max_len=60) if genero_limpio else base
     lock_ctx = file_lock if file_lock is not None else contextlib.nullcontext()
@@ -315,7 +315,7 @@ def cambiar_genero_archivos(
 
                 escribir_genero_archivo(src, genero_limpio)
 
-                old_rel = src.relative_to(base.resolve()).as_posix()
+                old_rel = src.relative_to(base).as_posix()
                 if src.parent.resolve() == carpeta_destino.resolve():
                     new_rel = old_rel
                 else:
@@ -323,7 +323,7 @@ def cambiar_genero_archivos(
                     dest = _destino_sin_colision(carpeta_destino, src.name)
                     shutil.move(str(src), str(dest))
                     _limpiar_carpeta_si_vacia(src.parent, base)
-                    new_rel = dest.relative_to(base.resolve()).as_posix()
+                    new_rel = dest.resolve().relative_to(base).as_posix()
                     if history is not None:
                         history.actualizar_ruta(old_rel, new_rel)
 
@@ -342,7 +342,7 @@ def eliminar_archivos(
     file_lock: threading.Lock | None = None,
 ) -> dict:
     """Elimina de forma segura los MP3 indicados y sincroniza el historial."""
-    base = Path(output_dir)
+    base = Path(output_dir).resolve()
     lock_ctx = file_lock if file_lock is not None else contextlib.nullcontext()
 
     deleted: list[str] = []
@@ -353,7 +353,7 @@ def eliminar_archivos(
         for rel in rel_paths:
             try:
                 target = _resolver_ruta_segura(base, rel)
-                norm_rel = target.relative_to(base.resolve()).as_posix()
+                norm_rel = target.relative_to(base).as_posix()
                 if not target.is_file():
                     missing.append(norm_rel)
                     if history is not None:
