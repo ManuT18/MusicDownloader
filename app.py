@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from enum import StrEnum
 import json
 import os
 from pathlib import Path
@@ -32,6 +33,22 @@ MAX_HILOS_RED = 4
 MAX_HILOS_FFMPEG = 2
 MAX_REINTENTOS = 2
 RETRY_DELAYS = (2.0, 5.0)
+
+
+class ItemState(StrEnum):
+    """Estados válidos de un tema en la cola."""
+
+    PENDING = "pending"
+    WORKING = "working"
+    DONE = "done"
+    SKIPPED = "skipped"
+    ERROR = "error"
+    CANCELLED = "cancelled"
+
+
+_RUNNABLE_STATES = frozenset({ItemState.PENDING, ItemState.ERROR, ItemState.CANCELLED})
+_CLEARABLE_STATES = frozenset({ItemState.DONE, ItemState.SKIPPED, ItemState.CANCELLED})
+_ACTIVE_STATES = frozenset({ItemState.PENDING, ItemState.WORKING})
 
 
 def _open_directory(path: Path) -> None:
@@ -95,6 +112,40 @@ class Api:
                 "items": [dict(self._items[iid]) for iid in self._order if iid in self._items],
             }
 
+    def _update_item(self, item_id: str, **changes) -> None:
+        with self._lock:
+            item = self._items.get(item_id)
+            if not item:
+                return
+            item.update(changes)
+            copy_item = dict(item)
+        self._emit_event({"type": "item", "item": copy_item})
+
+    def _claim_url_key(self, query: str, url: str, title: str) -> tuple[str | None, str]:
+        """Verifica duplicados y reserva ``url_key`` en vuelo de forma atómica."""
+        url_key = clave_url(url)
+        with self._dedup_lock:
+            dup = self.history.buscar_existente(
+                query,
+                url=url,
+                title=title,
+                output_dir=self.output_dir,
+            )
+            if dup:
+                return dup, ""
+            if url_key and url_key in self._active_url_keys:
+                return "en descarga en paralelo", ""
+            if url_key:
+                self._active_url_keys.add(url_key)
+                return None, url_key
+        return None, ""
+
+    def _release_url_key(self, url_key: str) -> None:
+        if not url_key:
+            return
+        with self._dedup_lock:
+            self._active_url_keys.discard(url_key)
+
     def get_state(self) -> dict:
         """Devuelve el estado actual de la cola."""
         return self._snapshot()
@@ -113,7 +164,7 @@ class Api:
             }
 
         seen_batch: set[str] = set()
-        new_items: list[dict] = []
+        new_items: list[tuple[str, dict]] = []
 
         for raw in queries:
             query = (raw or "").strip()
@@ -126,33 +177,37 @@ class Api:
                 duplicates += 1
                 continue
 
-            existente = self.history.buscar_existente(query, output_dir=self.output_dir)
-            if existente:
+            if self.history.buscar_existente(query, output_dir=self.output_dir):
                 already_downloaded += 1
                 continue
 
             seen_batch.add(key)
             item_id = uuid.uuid4().hex[:10]
             new_items.append(
-                {
-                    "id": item_id,
-                    "query": query,
-                    "state": "pending",
-                    "status": "En espera",
-                    "progress": 0,
-                    "channel": "",
-                    "retries": 0,
-                }
+                (
+                    key,
+                    {
+                        "id": item_id,
+                        "query": query,
+                        "state": ItemState.PENDING,
+                        "status": "En espera",
+                        "progress": 0,
+                        "channel": "",
+                        "retries": 0,
+                    },
+                )
             )
 
         if new_items:
             with self._lock:
-                for item in new_items:
-                    # Re-chequeo por si entró otra operación mientras se consultaba el historial
-                    key = clave_consulta(item["query"])
-                    if any(clave_consulta(it["query"]) == key for it in self._items.values()):
+                current_keys = {
+                    clave_consulta(it["query"]) for it in self._items.values()
+                }
+                for key, item in new_items:
+                    if key in current_keys:
                         duplicates += 1
                         continue
+                    current_keys.add(key)
                     self._items[item["id"]] = item
                     self._order.append(item["id"])
                     added += 1
@@ -221,7 +276,7 @@ class Api:
             item = self._items.get(item_id)
             if not item:
                 return {"ok": False, "error": "Canción no encontrada."}
-            if self._running and item["state"] in ("pending", "working"):
+            if self._running and item["state"] in _ACTIVE_STATES:
                 return {"ok": False, "error": "No se puede quitar mientras se está descargando."}
             self._items.pop(item_id, None)
             self._order = [i for i in self._order if i != item_id]
@@ -234,13 +289,158 @@ class Api:
             keep = []
             for iid in self._order:
                 it = self._items.get(iid)
-                if it and it["state"] not in ("done", "cancelled", "skipped"):
+                if it and it["state"] not in _CLEARABLE_STATES:
                     keep.append(iid)
                 else:
                     self._items.pop(iid, None)
             self._order = keep
         self._emit_event({"type": "snapshot", **self._snapshot()})
         return {"ok": True}
+
+    def _execute_attempt(
+        self,
+        item_id: str,
+        query: str,
+        official_only: bool,
+        intento: int,
+    ) -> ItemState | Exception:
+        """Ejecuta un intento de descarga y devuelve estado terminal o la excepción ocurrida."""
+        prefijo = f"Reintento {intento}/{self.max_reintentos} · " if intento > 0 else ""
+        self._update_item(
+            item_id,
+            state=ItemState.WORKING,
+            status=f"{prefijo}Buscando...",
+            progress=None,
+            retries=intento,
+        )
+        source_channel = ""
+        meta_box: dict = {}
+        claimed_url_key = ""
+
+        def _on_progress(pct: float, status: str) -> None:
+            val = None if pct < 5 else round(pct, 1)
+            self._update_item(item_id, state=ItemState.WORKING, status=f"{prefijo}{status}", progress=val)
+
+        def _on_source(channel: str) -> None:
+            nonlocal source_channel
+            source_channel = channel
+            self._update_item(item_id, channel=channel)
+
+        def _check_duplicate(url: str, title: str) -> str | None:
+            nonlocal claimed_url_key
+            dup, claimed_url_key = self._claim_url_key(query, url, title)
+            return dup
+
+        try:
+            ruta = descargar_cancion(
+                query,
+                carpeta_destino=self.output_dir,
+                calidad_mp3="320",
+                solo_oficiales=official_only,
+                on_progress=_on_progress,
+                on_source=_on_source,
+                cancel_event=self._cancel_event,
+                ffmpeg_semaphore=self._ffmpeg_semaphore,
+                file_lock=self._file_lock,
+                check_duplicate=_check_duplicate,
+                on_metadata=meta_box.update,
+            )
+            self.history.registrar(
+                query,
+                ruta.name,
+                url=str(meta_box.get("url") or ""),
+                title=str(meta_box.get("title") or ""),
+                channel=str(meta_box.get("channel") or source_channel),
+            )
+            sufijo = f" (reintento {intento})" if intento > 0 else ""
+            etiqueta = source_channel or ruta.name
+            self._update_item(item_id, state=ItemState.DONE, status=f"Listo · {etiqueta}{sufijo}", progress=100)
+            return ItemState.DONE
+        except YaDescargadaError as exc:
+            self._update_item(
+                item_id,
+                state=ItemState.SKIPPED,
+                status=f"Ya descargada · {exc.filename}",
+                progress=100,
+            )
+            return ItemState.SKIPPED
+        except CanceladoError:
+            self._update_item(item_id, state=ItemState.CANCELLED, status="Cancelado", progress=0)
+            return ItemState.CANCELLED
+        except Exception as exc:
+            return exc
+        finally:
+            self._release_url_key(claimed_url_key)
+
+    def _download_one(self, item_id: str, official_only: bool) -> ItemState:
+        with self._lock:
+            query = self._items[item_id]["query"]
+
+        if self._cancel_event.is_set():
+            self._update_item(item_id, state=ItemState.CANCELLED, status="Cancelado", progress=0)
+            return ItemState.CANCELLED
+
+        existente = self.history.buscar_existente(query, output_dir=self.output_dir)
+        if existente:
+            self._update_item(
+                item_id,
+                state=ItemState.SKIPPED,
+                status=f"Ya descargada · {existente}",
+                progress=100,
+            )
+            return ItemState.SKIPPED
+
+        for intento in range(self.max_reintentos + 1):
+            if self._cancel_event.is_set():
+                self._update_item(item_id, state=ItemState.CANCELLED, status="Cancelado", progress=0)
+                return ItemState.CANCELLED
+
+            outcome = self._execute_attempt(item_id, query, official_only, intento)
+            if isinstance(outcome, ItemState):
+                return outcome
+
+            if self._cancel_event.is_set():
+                self._update_item(item_id, state=ItemState.CANCELLED, status="Cancelado", progress=0)
+                return ItemState.CANCELLED
+
+            if intento < self.max_reintentos and es_error_reintentable(outcome):
+                delay = self.retry_delays[min(intento, len(self.retry_delays) - 1)]
+                self._update_item(
+                    item_id,
+                    state=ItemState.WORKING,
+                    status=f"Error temporal · Reintento {intento + 1}/{self.max_reintentos} en {delay:g}s…",
+                    progress=None,
+                    retries=intento + 1,
+                )
+                if self._cancel_event.wait(delay):
+                    self._update_item(item_id, state=ItemState.CANCELLED, status="Cancelado", progress=0)
+                    return ItemState.CANCELLED
+                continue
+
+            sufijo = f" (tras {intento + 1} intentos)" if intento > 0 else ""
+            self._update_item(item_id, state=ItemState.ERROR, status=f"{outcome}{sufijo}", progress=0)
+            return ItemState.ERROR
+
+        return ItemState.ERROR
+
+    def _run_batch(self, pending_ids: list[str], official_only: bool) -> None:
+        summary = {
+            ItemState.DONE.value: 0,
+            ItemState.SKIPPED.value: 0,
+            ItemState.ERROR.value: 0,
+            ItemState.CANCELLED.value: 0,
+        }
+        try:
+            with ThreadPoolExecutor(max_workers=self.max_hilos_red) as pool:
+                futures = [pool.submit(self._download_one, iid, official_only) for iid in pending_ids]
+                for fut in as_completed(futures):
+                    result = fut.result()
+                    if result.value in summary:
+                        summary[result.value] += 1
+        finally:
+            with self._lock:
+                self._running = False
+            self._emit_event({"type": "finished", "summary": summary, **self._snapshot()})
 
     def start_queue(self, official_only: bool = True) -> dict:
         """Inicia la descarga paralela con detección de repetidos y reintento automático."""
@@ -250,16 +450,18 @@ class Api:
             pending_ids = [
                 iid
                 for iid in self._order
-                if self._items[iid]["state"] in ("pending", "error", "cancelled")
+                if self._items[iid]["state"] in _RUNNABLE_STATES
             ]
             if not pending_ids:
                 return {"ok": False, "error": "No hay canciones pendientes para descargar."}
             for iid in pending_ids:
-                self._items[iid]["state"] = "pending"
-                self._items[iid]["status"] = "En espera"
-                self._items[iid]["progress"] = 0
-                self._items[iid]["channel"] = ""
-                self._items[iid]["retries"] = 0
+                self._items[iid].update(
+                    state=ItemState.PENDING,
+                    status="En espera",
+                    progress=0,
+                    channel="",
+                    retries=0,
+                )
             self._cancel_event.clear()
             self._running = True
 
@@ -267,170 +469,11 @@ class Api:
             self._active_url_keys.clear()
 
         self._emit_event({"type": "snapshot", **self._snapshot()})
-
-        def _update_item(item_id: str, **changes) -> None:
-            with self._lock:
-                item = self._items.get(item_id)
-                if not item:
-                    return
-                item.update(changes)
-                copy_item = dict(item)
-            self._emit_event({"type": "item", "item": copy_item})
-
-        def _download_one(item_id: str) -> str:
-            with self._lock:
-                query = self._items[item_id]["query"]
-
-            if self._cancel_event.is_set():
-                _update_item(item_id, state="cancelled", status="Cancelado", progress=0)
-                return "cancelled"
-
-            # Verificación rápida antes de salir a red (por si ya existía en disco/historial)
-            existente = self.history.buscar_existente(query, output_dir=self.output_dir)
-            if existente:
-                _update_item(
-                    item_id,
-                    state="skipped",
-                    status=f"Ya descargada · {existente}",
-                    progress=100,
-                )
-                return "skipped"
-
-            for intento in range(self.max_reintentos + 1):
-                if self._cancel_event.is_set():
-                    _update_item(item_id, state="cancelled", status="Cancelado", progress=0)
-                    return "cancelled"
-
-                prefijo = f"Reintento {intento}/{self.max_reintentos} · " if intento > 0 else ""
-                _update_item(
-                    item_id,
-                    state="working",
-                    status=f"{prefijo}Buscando...",
-                    progress=None,
-                    retries=intento,
-                )
-                source_channel = ""
-                meta_box: dict = {}
-                claimed_url_key = ""
-
-                def _on_progress(pct: float, status: str) -> None:
-                    val = None if pct < 5 else round(pct, 1)
-                    _update_item(
-                        item_id,
-                        state="working",
-                        status=f"{prefijo}{status}",
-                        progress=val,
-                    )
-
-                def _on_source(channel: str) -> None:
-                    nonlocal source_channel
-                    source_channel = channel
-                    _update_item(item_id, channel=channel)
-
-                def _check_duplicate(url: str, title: str) -> str | None:
-                    nonlocal claimed_url_key
-                    url_key = clave_url(url)
-                    with self._dedup_lock:
-                        dup = self.history.buscar_existente(
-                            query,
-                            url=url,
-                            title=title,
-                            output_dir=self.output_dir,
-                        )
-                        if dup:
-                            return dup
-                        if url_key and url_key in self._active_url_keys:
-                            return "en descarga en paralelo"
-                        if url_key:
-                            self._active_url_keys.add(url_key)
-                            claimed_url_key = url_key
-                    return None
-
-                def _on_metadata(meta: dict) -> None:
-                    meta_box.update(meta)
-
-                try:
-                    ruta = descargar_cancion(
-                        query,
-                        carpeta_destino=self.output_dir,
-                        calidad_mp3="320",
-                        solo_oficiales=bool(official_only),
-                        on_progress=_on_progress,
-                        on_source=_on_source,
-                        cancel_event=self._cancel_event,
-                        ffmpeg_semaphore=self._ffmpeg_semaphore,
-                        file_lock=self._file_lock,
-                        check_duplicate=_check_duplicate,
-                        on_metadata=_on_metadata,
-                    )
-                    self.history.registrar(
-                        query,
-                        ruta.name,
-                        url=str(meta_box.get("url") or ""),
-                        title=str(meta_box.get("title") or ""),
-                        channel=str(meta_box.get("channel") or source_channel),
-                    )
-                    sufijo = f" (reintento {intento})" if intento > 0 else ""
-                    status = (
-                        f"Listo · {source_channel}{sufijo}"
-                        if source_channel
-                        else f"Listo · {ruta.name}{sufijo}"
-                    )
-                    _update_item(item_id, state="done", status=status, progress=100)
-                    return "done"
-                except YaDescargadaError as exc:
-                    _update_item(
-                        item_id,
-                        state="skipped",
-                        status=f"Ya descargada · {exc.filename}",
-                        progress=100,
-                    )
-                    return "skipped"
-                except CanceladoError:
-                    _update_item(item_id, state="cancelled", status="Cancelado", progress=0)
-                    return "cancelled"
-                except Exception as exc:
-                    if self._cancel_event.is_set():
-                        _update_item(item_id, state="cancelled", status="Cancelado", progress=0)
-                        return "cancelled"
-                    if intento < self.max_reintentos and es_error_reintentable(exc):
-                        delay = self.retry_delays[min(intento, len(self.retry_delays) - 1)]
-                        _update_item(
-                            item_id,
-                            state="working",
-                            status=f"Error temporal · Reintento {intento + 1}/{self.max_reintentos} en {delay:g}s…",
-                            progress=None,
-                            retries=intento + 1,
-                        )
-                        if self._cancel_event.wait(delay):
-                            _update_item(item_id, state="cancelled", status="Cancelado", progress=0)
-                            return "cancelled"
-                        continue
-                    sufijo = f" (tras {intento + 1} intentos)" if intento > 0 else ""
-                    _update_item(item_id, state="error", status=f"{exc}{sufijo}", progress=0)
-                    return "error"
-                finally:
-                    if claimed_url_key:
-                        with self._dedup_lock:
-                            self._active_url_keys.discard(claimed_url_key)
-
-            return "error"
-
-        def _batch_worker() -> None:
-            summary = {"done": 0, "skipped": 0, "error": 0, "cancelled": 0}
-            try:
-                with ThreadPoolExecutor(max_workers=self.max_hilos_red) as pool:
-                    futures = [pool.submit(_download_one, iid) for iid in pending_ids]
-                    for fut in as_completed(futures):
-                        result = fut.result()
-                        if result in summary:
-                            summary[result] += 1
-            finally:
-                with self._lock:
-                    self._running = False
-                self._emit_event({"type": "finished", "summary": summary, **self._snapshot()})
-
-        threading.Thread(target=_batch_worker, daemon=True).start()
+        threading.Thread(
+            target=self._run_batch,
+            args=(pending_ids, bool(official_only)),
+            daemon=True,
+        ).start()
         return {"ok": True}
 
     def cancel_queue(self) -> dict:
