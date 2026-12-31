@@ -7,7 +7,8 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 import re
-import unicodedata
+
+from history import es_url, normalizar_texto
 
 # Nombres de columnas reconocidos (normalizados sin tildes ni signos)
 _ARTIST_HEADERS = (
@@ -54,6 +55,7 @@ _URL_HEADERS = (
     "uri",
 )
 
+_KNOWN_HEADERS = frozenset(_ARTIST_HEADERS + _TITLE_HEADERS + _QUERY_HEADERS + _URL_HEADERS)
 _ENCODINGS = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
 _DOWNLOADABLE_HOSTS = (
     "youtube.com",
@@ -64,20 +66,10 @@ _DOWNLOADABLE_HOSTS = (
 )
 
 
-def _norm_header(value: str) -> str:
-    sin_tildes = (
-        unicodedata.normalize("NFKD", value or "")
-        .encode("ascii", "ignore")
-        .decode("ascii")
-        .lower()
-    )
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", sin_tildes)).strip()
-
-
 def _es_url_descargable(value: str) -> bool:
-    texto = (value or "").strip().lower()
-    if not (texto.startswith("http://") or texto.startswith("https://")):
+    if not es_url(value):
         return False
+    texto = value.strip().lower()
     # Ignorar links de Spotify/Apple Music que yt-dlp no puede bajar directo
     return any(host in texto for host in _DOWNLOADABLE_HOSTS)
 
@@ -97,8 +89,7 @@ def _detectar_delimitador(texto: str) -> str:
     if not muestra.strip():
         return ","
     try:
-        dialect = csv.Sniffer().sniff(muestra, delimiters=",;\t")
-        return dialect.delimiter
+        return csv.Sniffer().sniff(muestra, delimiters=",;\t").delimiter
     except csv.Error:
         primera = muestra.splitlines()[0]
         conteos = {d: primera.count(d) for d in (";", "\t", ",")}
@@ -121,8 +112,7 @@ def _encontrar_indice(headers_norm: list[str], candidatos: tuple[str, ...]) -> i
 def _limpiar_artistas(valor: str) -> str:
     # Exportify y similares separan múltiples artistas con ";"
     partes = [p.strip() for p in re.split(r"\s*;\s*", valor or "") if p.strip()]
-    texto = ", ".join(partes)
-    return re.sub(r"\s{2,}", " ", texto).strip()
+    return re.sub(r"\s{2,}", " ", ", ".join(partes)).strip()
 
 
 def _combinar_artista_titulo(artista: str, titulo: str) -> str:
@@ -132,15 +122,87 @@ def _combinar_artista_titulo(artista: str, titulo: str) -> str:
         return ""
     if not art:
         return tit
-    if _norm_header(tit).startswith(_norm_header(art) + " "):
+    if normalizar_texto(tit).startswith(normalizar_texto(art) + " "):
         return tit
     return f"{art} - {tit}"
 
 
+def _celda(row: list[str], idx: int | None) -> str:
+    if idx is None or idx >= len(row):
+        return ""
+    return row[idx].strip()
+
+
 def _tiene_encabezado(primera_fila: list[str]) -> bool:
-    headers_norm = [_norm_header(c) for c in primera_fila]
-    conocidos = set(_ARTIST_HEADERS) | set(_TITLE_HEADERS) | set(_QUERY_HEADERS) | set(_URL_HEADERS)
-    return any(h in conocidos for h in headers_norm)
+    return any(normalizar_texto(c) in _KNOWN_HEADERS for c in primera_fila)
+
+
+def _resolver_fila_con_encabezado(row: list[str], indices: dict[str, int | None]) -> str:
+    artist_val = _celda(row, indices["artist"])
+    title_val = _celda(row, indices["title"])
+    query_val = _celda(row, indices["query"])
+    url_val = _celda(row, indices["url"])
+
+    # Priorizar "Artista - Título" para que el filtro de versiones oficiales funcione bien
+    if title_val:
+        return _combinar_artista_titulo(artist_val, title_val)
+    if query_val:
+        return query_val
+    if _es_url_descargable(url_val):
+        return url_val
+    if url_val and not url_val.lower().startswith(("http://", "https://", "spotify:")):
+        return url_val
+    return ""
+
+
+def _extraer_con_encabezado(filas: list[list[str]]) -> tuple[list[str], int, int, str]:
+    headers_norm = [normalizar_texto(c) for c in filas[0]]
+    indices = {
+        "artist": _encontrar_indice(headers_norm, _ARTIST_HEADERS),
+        "title": _encontrar_indice(headers_norm, _TITLE_HEADERS),
+        "query": _encontrar_indice(headers_norm, _QUERY_HEADERS),
+        "url": _encontrar_indice(headers_norm, _URL_HEADERS),
+    }
+
+    if indices["title"] is not None or indices["artist"] is not None:
+        formato = "con encabezado (artista/título)"
+    elif indices["url"] is not None:
+        formato = "con encabezado (URL)"
+    elif indices["query"] is not None:
+        formato = "con encabezado (búsqueda)"
+    else:
+        formato = "con encabezado"
+
+    queries: list[str] = []
+    skipped_empty = 0
+    datos = filas[1:]
+    for row in datos:
+        consulta = _resolver_fila_con_encabezado(row, indices)
+        if consulta:
+            queries.append(consulta)
+        else:
+            skipped_empty += 1
+    return queries, len(datos), skipped_empty, formato
+
+
+def _extraer_sin_encabezado(filas: list[list[str]]) -> tuple[list[str], int, int, str]:
+    primera_cols = sum(1 for c in filas[0] if c.strip())
+    formato = "sin encabezado (2 columnas)" if primera_cols >= 2 else "sin encabezado (1 columna)"
+    queries: list[str] = []
+    skipped_empty = 0
+
+    for row in filas:
+        no_vacias = [c.strip() for c in row if c.strip()]
+        if not no_vacias:
+            skipped_empty += 1
+            continue
+        if len(no_vacias) == 1:
+            queries.append(no_vacias[0])
+            continue
+        url_col = next((c for c in no_vacias if _es_url_descargable(c)), "")
+        queries.append(url_col or _combinar_artista_titulo(no_vacias[0], no_vacias[1]))
+
+    return queries, len(filas), skipped_empty, formato
 
 
 def parsear_csv(ruta_csv: str | Path) -> dict:
@@ -171,75 +233,10 @@ def parsear_csv(ruta_csv: str | Path) -> dict:
             "format": "vacío",
         }
 
-    primera = filas[0]
-    queries: list[str] = []
-    skipped_empty = 0
-
-    if _tiene_encabezado(primera):
-        headers_norm = [_norm_header(c) for c in primera]
-        idx_artist = _encontrar_indice(headers_norm, _ARTIST_HEADERS)
-        idx_title = _encontrar_indice(headers_norm, _TITLE_HEADERS)
-        idx_query = _encontrar_indice(headers_norm, _QUERY_HEADERS)
-        idx_url = _encontrar_indice(headers_norm, _URL_HEADERS)
-        datos = filas[1:]
-
-        if idx_title is not None or idx_artist is not None:
-            formato = "con encabezado (artista/título)"
-        elif idx_url is not None:
-            formato = "con encabezado (URL)"
-        elif idx_query is not None:
-            formato = "con encabezado (búsqueda)"
-        else:
-            formato = "con encabezado"
-
-        for row in datos:
-            def _col(idx: int | None) -> str:
-                if idx is None or idx >= len(row):
-                    return ""
-                return row[idx].strip()
-
-            consulta = ""
-            url_val = _col(idx_url)
-            title_val = _col(idx_title)
-            artist_val = _col(idx_artist)
-            query_val = _col(idx_query)
-
-            # Priorizar "Artista - Título" para que el filtro de versiones oficiales funcione bien
-            if title_val:
-                consulta = _combinar_artista_titulo(artist_val, title_val)
-            elif query_val:
-                consulta = query_val
-            elif _es_url_descargable(url_val):
-                consulta = url_val
-            elif url_val and not url_val.lower().startswith(("http://", "https://", "spotify:")):
-                consulta = url_val
-
-            if consulta:
-                queries.append(consulta)
-            else:
-                skipped_empty += 1
-
-        total_rows = len(datos)
+    if _tiene_encabezado(filas[0]):
+        queries, total_rows, skipped_empty, formato = _extraer_con_encabezado(filas)
     else:
-        total_rows = len(filas)
-        primera_cols = len([c for c in primera if c.strip()])
-        formato = "sin encabezado (2 columnas)" if primera_cols >= 2 else "sin encabezado (1 columna)"
-
-        for row in filas:
-            cols = [c.strip() for c in row]
-            no_vacias = [c for c in cols if c]
-            if not no_vacias:
-                skipped_empty += 1
-                continue
-            if len(no_vacias) == 1:
-                queries.append(no_vacias[0])
-            else:
-                # Si alguna columna es una URL descargable, usarla; si no, combinar artista - título
-                url_col = next((c for c in no_vacias if _es_url_descargable(c)), "")
-                if url_col:
-                    queries.append(url_col)
-                else:
-                    queries.append(_combinar_artista_titulo(no_vacias[0], no_vacias[1]))
+        queries, total_rows, skipped_empty, formato = _extraer_sin_encabezado(filas)
 
     return {
         "path": str(ruta),
