@@ -271,9 +271,7 @@
 
     button:active:not(:disabled) { transform: translateY(1px); }
 
-    button:focus-visible,
-    input:focus-visible,
-    textarea:focus-visible {
+    button:focus-visible {
       outline: 2px solid var(--signal);
       outline-offset: 1px;
     }
@@ -381,7 +379,11 @@
 
     .songs-input:focus,
     .genre-input:focus,
-    .row-genre:focus { border-color: var(--signal); }
+    .row-genre:focus {
+      border-color: var(--signal);
+      box-shadow: 0 0 0 1px var(--signal);
+      outline: none;
+    }
 
     .genre-input {
       width: 150px;
@@ -457,7 +459,7 @@
 
     .queue-head {
       display: grid;
-      grid-template-columns: 34px 1fr 144px 200px 30px;
+      grid-template-columns: 34px 1fr 140px 250px 30px;
       gap: 12px;
       align-items: center;
       padding: 9px 16px;
@@ -497,7 +499,7 @@
 
     .queue-row {
       display: grid;
-      grid-template-columns: 34px 1fr 144px 200px 30px;
+      grid-template-columns: 34px 1fr 140px 250px 30px;
       gap: 12px;
       align-items: center;
       padding: 11px 16px;
