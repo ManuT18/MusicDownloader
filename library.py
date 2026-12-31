@@ -11,12 +11,15 @@ from pathlib import Path
 import shutil
 import threading
 
-from mutagen.id3 import ID3, ID3NoHeaderError
+from mutagen.flac import FLAC
 from mutagen.mp3 import MP3
+from mutagen.mp4 import MP4
+from mutagen.wave import WAVE
 
 from downloader import nombre_seguro
 from history import HistorialDescargas, normalizar_texto
-from tags import escribir_tags_mp3, limpiar_titulo
+from system_tools import SUPPORTED_AUDIO_SUFFIXES
+from tags import escribir_genero_archivo, leer_tags_basicos, limpiar_titulo
 
 MIN_VALID_BYTES = 100 * 1024
 DURATION_TOLERANCE_SEC = 3.0
@@ -24,7 +27,7 @@ _HASH_CHUNK_BYTES = 64 * 1024
 
 
 def _resolver_ruta_segura(base: Path, rel_path: str) -> Path:
-    """Resuelve ``rel_path`` exigiendo que sea un ``.mp3`` estrictamente dentro de ``base``."""
+    """Resuelve ``rel_path`` exigiendo audio soportado estrictamente dentro de ``base``."""
     base_res = base.resolve()
     raw = str(rel_path or "").strip()
     if not raw:
@@ -32,8 +35,9 @@ def _resolver_ruta_segura(base: Path, rel_path: str) -> Path:
     candidato = (base_res / raw).resolve()
     if not candidato.is_relative_to(base_res) or candidato == base_res:
         raise ValueError(f"Ruta fuera de la carpeta de descargas: {raw}")
-    if candidato.suffix.lower() != ".mp3":
-        raise ValueError(f"Solo se permiten archivos .mp3: {raw}")
+    if candidato.suffix.lower() not in SUPPORTED_AUDIO_SUFFIXES:
+        permitidas = ", ".join(sorted(SUPPORTED_AUDIO_SUFFIXES))
+        raise ValueError(f"Formato no permitido ({permitidas}): {raw}")
     return candidato
 
 
@@ -48,47 +52,39 @@ def _calcular_sha256(ruta: Path) -> str:
     return digest.hexdigest()
 
 
-def _leer_texto_frame(tags: ID3 | None, frame_id: str) -> str:
-    if tags is None:
-        return ""
-    frame = tags.get(frame_id)
-    if frame is None:
-        return ""
-    return str(frame).strip()
+_AUDIO_READERS = {
+    ".mp3": MP3,
+    ".m4a": MP4,
+    ".flac": FLAC,
+    ".wav": WAVE,
+}
 
 
-def _leer_info_mp3(ruta: Path, base: Path, min_valid_bytes: int) -> dict:
-    """Lee metadatos, duración, bitrate y estado de integridad de un archivo MP3."""
+def _leer_info_audio(ruta: Path, base: Path, min_valid_bytes: int) -> dict:
+    """Lee metadatos, duración, bitrate y estado de integridad de MP3, M4A, FLAC o WAV."""
     rel_path = ruta.relative_to(base).as_posix()
     folder = ruta.parent.relative_to(base).as_posix() if ruta.parent != base else ""
     size_bytes = ruta.stat().st_size
+    ext = ruta.suffix.lower()
 
-    artist = ""
-    title = ruta.stem
-    genre = ""
-    has_cover = False
     duration = 0.0
     bitrate = 0
     corrupt_reason = ""
 
+    reader = _AUDIO_READERS.get(ext)
     try:
-        audio = MP3(str(ruta))
-        info = audio.info
+        audio = reader(str(ruta)) if reader is not None else None
+        info = getattr(audio, "info", None)
         duration = float(getattr(info, "length", 0.0) or 0.0)
         bitrate = int(round((getattr(info, "bitrate", 0) or 0) / 1000))
     except Exception:
-        corrupt_reason = "archivo MP3 ilegible"
+        corrupt_reason = f"archivo {ext.lstrip('.').upper() or 'audio'} ilegible"
 
-    try:
-        tags = ID3(str(ruta))
-        artist = _leer_texto_frame(tags, "TPE1")
-        title_tag = _leer_texto_frame(tags, "TIT2")
-        if title_tag:
-            title = title_tag
-        genre = _leer_texto_frame(tags, "TCON")
-        has_cover = bool(tags.getall("APIC"))
-    except (ID3NoHeaderError, Exception):
-        pass
+    meta = leer_tags_basicos(ruta)
+    artist = str(meta["artist"])
+    title = str(meta["title"]) or ruta.stem
+    genre = str(meta["genre"])
+    has_cover = bool(meta["has_cover"])
 
     if not corrupt_reason:
         if size_bytes < min_valid_bytes:
@@ -244,8 +240,10 @@ def escanear_biblioteca(
             },
         }
 
-    archivos = sorted(p for p in base.rglob("*.mp3") if p.is_file())
-    tracks = [_leer_info_mp3(p, base, min_valid_bytes) for p in archivos]
+    archivos = sorted(
+        p for p in base.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED_AUDIO_SUFFIXES
+    )
+    tracks = [_leer_info_audio(p, base, min_valid_bytes) for p in archivos]
     duplicate_groups = _detectar_duplicados(tracks, base)
     genres = sorted({t["genre"] for t in tracks if t["genre"]})
     duplicate_files = sum(1 for t in tracks if t["duplicate_group"])
@@ -315,7 +313,7 @@ def cambiar_genero_archivos(
                     errors.append({"path": rel, "error": "Archivo no encontrado."})
                     continue
 
-                escribir_tags_mp3(src, genre=genero_limpio)
+                escribir_genero_archivo(src, genero_limpio)
 
                 old_rel = src.relative_to(base.resolve()).as_posix()
                 if src.parent.resolve() == carpeta_destino.resolve():

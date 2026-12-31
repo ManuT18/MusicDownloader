@@ -103,21 +103,29 @@ def limpiar_nombre_archivo(stem: str) -> str:
     return normalizar_texto(texto)
 
 
-def _separar_titulo(query: str) -> str:
-    """Si la consulta tiene formato ``Artista - Título``, devuelve solo el título normalizado."""
+def _separar_artista_titulo(query: str) -> tuple[str, str]:
+    """Si la consulta tiene formato ``Artista - Título``, devuelve ``(artista_norm, titulo_norm)``."""
     partes = DASH_SPLIT_RE.split((query or "").strip(), maxsplit=1)
-    if len(partes) == 2 and partes[1].strip():
-        return normalizar_texto(partes[1])
-    return ""
+    if len(partes) == 2 and partes[0].strip() and partes[1].strip():
+        return normalizar_texto(partes[0]), normalizar_texto(partes[1])
+    return "", ""
+
+
+def _leer_par_artista_titulo(audio_file: Path) -> tuple[str, str]:
+    """Lee ``(artista_norm, titulo_norm)`` desde tags locales sin importar ``tags.py`` al cargar."""
+    from tags import leer_tags_basicos
+
+    meta = leer_tags_basicos(audio_file)
+    return normalizar_texto(str(meta["artist"])), normalizar_texto(str(meta["title"]))
 
 
 def _coincide_en_disco(base: Path, referencia: str) -> str | None:
-    """Busca un MP3 existente que coincida con una referencia textual (no URL)."""
+    """Busca un archivo de audio existente por nombre o par ``(artista, título)`` en tags."""
     if not referencia or es_url(referencia) or not base.is_dir():
         return None
 
     ref_norm = limpiar_nombre_archivo(referencia)
-    title_part = _separar_titulo(referencia)
+    artist_part, title_part = _separar_artista_titulo(referencia)
     # Solo comparar título suelto cuando tiene >= 2 palabras para evitar falsos positivos
     permitir_title_part = len(title_part.split()) >= 2
 
@@ -125,12 +133,15 @@ def _coincide_en_disco(base: Path, referencia: str) -> str | None:
         if audio_file.suffix.lower() not in SUPPORTED_AUDIO_SUFFIXES or not audio_file.is_file():
             continue
         stem_norm = limpiar_nombre_archivo(audio_file.stem)
-        if not stem_norm:
-            continue
-        if ref_norm and stem_norm == ref_norm:
-            return audio_file.relative_to(base).as_posix()
-        if permitir_title_part and stem_norm == title_part:
-            return audio_file.relative_to(base).as_posix()
+        if stem_norm:
+            if ref_norm and stem_norm == ref_norm:
+                return audio_file.relative_to(base).as_posix()
+            if permitir_title_part and stem_norm == title_part:
+                return audio_file.relative_to(base).as_posix()
+        if artist_part and title_part:
+            tag_artist, tag_title = _leer_par_artista_titulo(audio_file)
+            if tag_artist == artist_part and tag_title == title_part:
+                return audio_file.relative_to(base).as_posix()
     return None
 
 
@@ -292,3 +303,58 @@ class HistorialDescargas:
             with contextlib.closing(self._connect()) as conn:
                 conn.execute("DELETE FROM descargas WHERE filename = ?", (rel_path,))
                 conn.commit()
+
+    def indexar_carpeta(self, output_dir: Path | None = None) -> dict[str, int]:
+        """Registra en SQLite archivos existentes aún no indexados (idempotente por ruta)."""
+        from tags import leer_tags_basicos
+
+        base = Path(output_dir) if output_dir is not None else self.output_dir
+        if not base.is_dir():
+            return {"indexed": 0, "skipped": 0, "total": 0}
+
+        archivos = sorted(
+            p for p in base.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED_AUDIO_SUFFIXES
+        )
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        indexed = 0
+        skipped = 0
+
+        with self._lock:
+            with contextlib.closing(self._connect()) as conn:
+                existentes = {
+                    str(row["filename"])
+                    for row in conn.execute("SELECT filename FROM descargas").fetchall()
+                }
+                nuevas: list[tuple[str, str, str, str, str, str]] = []
+                for ruta in archivos:
+                    rel = ruta.relative_to(base).as_posix()
+                    if rel in existentes:
+                        skipped += 1
+                        continue
+                    meta = leer_tags_basicos(ruta)
+                    artist = str(meta["artist"]).strip()
+                    title = str(meta["title"]).strip() or ruta.stem
+                    query_txt = f"{artist} - {title}" if artist else title
+                    nuevas.append(
+                        (
+                            normalizar_texto(query_txt),
+                            "",
+                            limpiar_nombre_archivo(title),
+                            normalizar_texto(artist),
+                            rel,
+                            now,
+                        )
+                    )
+                    indexed += 1
+                if nuevas:
+                    conn.executemany(
+                        """
+                        INSERT INTO descargas (
+                            query_norm, url_key, title_norm, channel_norm, filename, downloaded_at
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        nuevas,
+                    )
+                    conn.commit()
+
+        return {"indexed": indexed, "skipped": skipped, "total": len(archivos)}

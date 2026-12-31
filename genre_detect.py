@@ -9,13 +9,9 @@ from pathlib import Path
 import re
 from typing import Iterable
 
-from mutagen.flac import FLAC
-from mutagen.id3 import ID3, ID3NoHeaderError
-from mutagen.mp4 import MP4
-
 from history import es_url, normalizar_texto
 from system_tools import SUPPORTED_AUDIO_SUFFIXES
-from tags import extraer_artista_titulo
+from tags import extraer_artista_titulo, leer_tags_basicos
 
 DEFAULT_GENRES: tuple[str, ...] = (
     "Bailongo y Fiesta",
@@ -111,23 +107,7 @@ def listar_generos(output_dir: str | Path | None) -> list[str]:
 
 
 def _leer_artista_archivo(ruta: Path) -> str:
-    ext = ruta.suffix.lower()
-    try:
-        if ext == ".mp3":
-            tags = ID3(str(ruta))
-            frame = tags.get("TPE1")
-            return str(frame).strip() if frame is not None else ""
-        if ext == ".m4a":
-            tags = MP4(str(ruta))
-            vals = tags.get("\xa9ART") or []
-            return str(vals[0]).strip() if vals else ""
-        if ext == ".flac":
-            tags = FLAC(str(ruta))
-            vals = tags.get("artist") or []
-            return str(vals[0]).strip() if vals else ""
-    except (ID3NoHeaderError, OSError, ValueError):
-        return ""
-    return ""
+    return str(leer_tags_basicos(ruta)["artist"])
 
 
 def _dividir_artistas(artist: str) -> list[str]:

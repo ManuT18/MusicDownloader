@@ -15,6 +15,12 @@ from library import escanear_biblioteca
 
 VALID_FORMATS = frozenset({"m3u8", "xml"})
 SIN_GENERO_LABEL = "Sin género"
+_REKORDBOX_KINDS = {
+    ".mp3": "MP3 File",
+    ".m4a": "M4A File",
+    ".flac": "FLAC File",
+    ".wav": "WAV File",
+}
 
 
 def uri_rekordbox(ruta: Path) -> str:
@@ -93,6 +99,7 @@ def exportar_rekordbox_xml(
         tid = str(idx)
         id_por_path[track["path"]] = tid
         abs_path = (base_dir / track["path"]).resolve()
+        kind = _REKORDBOX_KINDS.get(abs_path.suffix.lower(), "Audio File")
         ET.SubElement(
             collection,
             "TRACK",
@@ -101,7 +108,7 @@ def exportar_rekordbox_xml(
                 "Name": str(track.get("title") or track.get("filename") or ""),
                 "Artist": str(track.get("artist") or ""),
                 "Genre": str(track.get("genre") or ""),
-                "Kind": "MP3 File",
+                "Kind": kind,
                 "Size": str(int(track.get("size_bytes") or 0)),
                 "TotalTime": str(int(round(float(track.get("duration") or 0)))),
                 "BitRate": str(int(track.get("bitrate") or 0)),

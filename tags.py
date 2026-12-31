@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 from urllib.request import Request, urlopen
 
+from mutagen import MutagenError
 from mutagen.id3 import APIC, ID3, ID3NoHeaderError, TCON, TIT2, TPE1
 
 from history import COPY_SUFFIX_RE, DASH_SPLIT_RE, NOISE_BRACKETS_RE, es_url, normalizar_texto
@@ -212,3 +213,68 @@ def escribir_tags_mp3(
             tags.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=data))
 
     tags.save(str(ruta), v2_version=3)
+
+
+def leer_tags_basicos(ruta: str | Path) -> dict[str, object]:
+    """Lee ``artist``, ``title``, ``genre`` y ``has_cover`` de MP3, M4A o FLAC."""
+    path = Path(ruta)
+    ext = path.suffix.lower()
+    info: dict[str, object] = {"artist": "", "title": "", "genre": "", "has_cover": False}
+    try:
+        if ext == ".mp3":
+            tags = ID3(str(path))
+            for key, frame_id in (("artist", "TPE1"), ("title", "TIT2"), ("genre", "TCON")):
+                frame = tags.get(frame_id)
+                if frame is not None:
+                    info[key] = str(frame).strip()
+            info["has_cover"] = bool(tags.getall("APIC"))
+        elif ext == ".m4a":
+            from mutagen.mp4 import MP4
+
+            tags = MP4(str(path))
+            for key, atom in (("artist", "\xa9ART"), ("title", "\xa9nam"), ("genre", "\xa9gen")):
+                vals = tags.get(atom) or []
+                if vals:
+                    info[key] = str(vals[0]).strip()
+            info["has_cover"] = bool(tags.get("covr"))
+        elif ext == ".flac":
+            from mutagen.flac import FLAC
+
+            audio = FLAC(str(path))
+            for key, field in (("artist", "artist"), ("title", "title"), ("genre", "genre")):
+                vals = audio.get(field) or []
+                if vals:
+                    info[key] = str(vals[0]).strip()
+            info["has_cover"] = bool(audio.pictures)
+    except (ID3NoHeaderError, MutagenError, OSError, ValueError):
+        return info
+    return info
+
+
+def escribir_genero_archivo(ruta: str | Path, genre: str) -> None:
+    """Actualiza solo el género en MP3 (ID3v2.3), M4A o FLAC. Omite WAV."""
+    path = Path(ruta)
+    ext = path.suffix.lower()
+    genero_limpio = str(genre or "").strip()
+    if ext == ".mp3":
+        escribir_tags_mp3(path, genre=genero_limpio)
+        return
+    if ext == ".m4a":
+        from mutagen.mp4 import MP4
+
+        tags = MP4(str(path))
+        if genero_limpio:
+            tags["\xa9gen"] = [genero_limpio]
+        elif "\xa9gen" in tags:
+            del tags["\xa9gen"]
+        tags.save()
+        return
+    if ext == ".flac":
+        from mutagen.flac import FLAC
+
+        audio = FLAC(str(path))
+        if genero_limpio:
+            audio["genre"] = genero_limpio
+        elif "genre" in audio:
+            del audio["genre"]
+        audio.save()
