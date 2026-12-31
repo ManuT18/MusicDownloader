@@ -507,71 +507,78 @@ def _descargar_audio_crudo(
     return crudo, info_final
 
 
-def _convertir_a_mp3(
+def _convertir_audio(
     ffmpeg_bin: str,
     crudo: Path,
-    mp3_tmp: Path,
-    calidad_mp3: str,
+    salida_tmp: Path,
+    formato: str,
+    calidad: str,
     ffmpeg_semaphore: threading.Semaphore | None,
     on_progress: ProgressCallback | None,
     check_cancel: CancelCheck,
 ) -> None:
-    """Convierte el audio descargado a MP3 bajo el semáforo de FFmpeg."""
+    """Convierte el audio descargado al formato elegido bajo el semáforo de FFmpeg."""
+    fmt = formato.lower()
+    codec_args = {
+        "mp3": ["-c:a", "libmp3lame", "-b:a", f"{calidad}k"],
+        "m4a": ["-c:a", "aac", "-b:a", f"{calidad}k"],
+        "flac": ["-c:a", "flac"],
+        "wav": ["-c:a", "pcm_s16le"],
+    }.get(fmt)
+    if codec_args is None:
+        raise ValueError(f"Formato no soportado: {formato}")
+
     sem_ctx = ffmpeg_semaphore if ffmpeg_semaphore is not None else contextlib.nullcontext()
     with sem_ctx:
         check_cancel()
         if on_progress:
-            on_progress(88.0, "Convirtiendo a MP3...")
-        cmd = [
-            ffmpeg_bin,
-            "-y",
-            "-i",
-            str(crudo),
-            "-vn",
-            "-c:a",
-            "libmp3lame",
-            "-b:a",
-            f"{calidad_mp3}k",
-            str(mp3_tmp),
-        ]
+            on_progress(88.0, f"Convirtiendo a {fmt.upper()}...")
+        cmd = [ffmpeg_bin, "-y", "-i", str(crudo), "-vn", *codec_args, str(salida_tmp)]
         kwargs: dict = {}
         if os.name == "nt":
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, **kwargs)
-        if proc.returncode != 0 or not mp3_tmp.exists():
+        if proc.returncode != 0 or not salida_tmp.exists():
             tail = (proc.stderr or "").strip().splitlines()[-2:]
             raise RuntimeError("Error FFmpeg: " + " | ".join(tail))
 
 
-def _guardar_mp3_seguro(
-    mp3_tmp: Path,
+def _guardar_archivo_seguro(
+    salida_tmp: Path,
     carpeta_final: Path,
     nombre_base: str,
+    extension: str,
     file_lock: threading.Lock | None,
 ) -> Path:
-    """Crea ``carpeta_final`` si hace falta y mueve el MP3 evitando colisiones."""
+    """Crea ``carpeta_final`` si hace falta y mueve el audio evitando colisiones."""
     lock_ctx = file_lock if file_lock is not None else contextlib.nullcontext()
+    ext = extension.lstrip(".").lower()
     with lock_ctx:
         carpeta_final.mkdir(parents=True, exist_ok=True)
-        ruta_final = carpeta_final / f"{nombre_base}.mp3"
+        ruta_final = carpeta_final / f"{nombre_base}.{ext}"
         contador = 2
         while ruta_final.exists():
-            ruta_final = carpeta_final / f"{nombre_base} ({contador}).mp3"
+            ruta_final = carpeta_final / f"{nombre_base} ({contador}).{ext}"
             contador += 1
-        shutil.move(str(mp3_tmp), str(ruta_final))
+        shutil.move(str(salida_tmp), str(ruta_final))
         return ruta_final
 
 
 def _aplicar_tags_y_caratula(
-    mp3_tmp: Path,
+    audio_tmp: Path,
     info_final: dict | None,
     *,
+    formato: str,
     artist: str,
     title: str,
     genre: str,
     incrustar_caratula: bool,
 ) -> None:
-    """Descarga carátula opcional y escribe tags ID3v2.3 en ``mp3_tmp``."""
+    """Descarga carátula opcional y escribe metadatos limpios según formato."""
+    fmt = formato.lower()
+    if fmt == "wav":
+        return
+
     cover_bytes: bytes | None = None
     cover_mime = "image/jpeg"
     thumb_url = str((info_final or {}).get("thumbnail") or "")
@@ -579,14 +586,53 @@ def _aplicar_tags_y_caratula(
         cover = descargar_caratula(thumb_url)
         if cover is not None:
             cover_bytes, cover_mime = cover
-    escribir_tags_mp3(
-        mp3_tmp,
-        artist=artist,
-        title=title,
-        genre=genre,
-        cover_bytes=cover_bytes,
-        cover_mime=cover_mime,
-    )
+
+    if fmt == "mp3":
+        escribir_tags_mp3(
+            audio_tmp,
+            artist=artist,
+            title=title,
+            genre=genre,
+            cover_bytes=cover_bytes,
+            cover_mime=cover_mime,
+        )
+        return
+
+    try:
+        if fmt == "m4a":
+            from mutagen.mp4 import MP4, MP4Cover
+
+            tags = MP4(str(audio_tmp))
+            if title.strip():
+                tags["\xa9nam"] = [title.strip()]
+            if artist.strip():
+                tags["\xa9ART"] = [artist.strip()]
+            if genre.strip():
+                tags["\xa9gen"] = [genre.strip()]
+            if cover_bytes:
+                cov_fmt = MP4Cover.FORMAT_PNG if cover_mime == "image/png" else MP4Cover.FORMAT_JPEG
+                tags["covr"] = [MP4Cover(cover_bytes, imageformat=cov_fmt)]
+            tags.save()
+        elif fmt == "flac":
+            from mutagen.flac import FLAC, Picture
+
+            audio = FLAC(str(audio_tmp))
+            if title.strip():
+                audio["title"] = title.strip()
+            if artist.strip():
+                audio["artist"] = artist.strip()
+            if genre.strip():
+                audio["genre"] = genre.strip()
+            if cover_bytes:
+                pic = Picture()
+                pic.type = 3
+                pic.mime = cover_mime
+                pic.data = cover_bytes
+                audio.clear_pictures()
+                audio.add_picture(pic)
+            audio.save()
+    except Exception:
+        pass
 
 
 def descargar_cancion(
@@ -604,6 +650,7 @@ def descargar_cancion(
     genero: str = "",
     escribir_tags: bool = True,
     incrustar_caratula: bool = True,
+    formato: str = "mp3",
 ) -> Path:
     """Busca (si no es URL) y descarga 1 sola canción en MP3.
 
@@ -643,11 +690,12 @@ def descargar_cancion(
         if existente:
             raise YaDescargadaError(existente)
 
+    fmt = str(formato or "mp3").strip().lower()
     tmp_dir = Path(tempfile.mkdtemp(prefix="md_dl_"))
     try:
         crudo, info_final = _descargar_audio_crudo(url_objetivo, tmp_dir, on_progress, _check_cancel)
-        mp3_tmp = tmp_dir / "output.mp3"
-        _convertir_a_mp3(ffmpeg_bin, crudo, mp3_tmp, calidad_mp3, ffmpeg_semaphore, on_progress, _check_cancel)
+        salida_tmp = tmp_dir / f"output.{fmt}"
+        _convertir_audio(ffmpeg_bin, crudo, salida_tmp, fmt, calidad_mp3, ffmpeg_semaphore, on_progress, _check_cancel)
         _check_cancel()
 
         if not canal_fuente and info_final:
@@ -660,15 +708,16 @@ def descargar_cancion(
 
         if escribir_tags:
             _aplicar_tags_y_caratula(
-                mp3_tmp,
+                salida_tmp,
                 info_final,
+                formato=fmt,
                 artist=artista,
                 title=titulo_limpio,
                 genre=genero_limpio,
                 incrustar_caratula=incrustar_caratula,
             )
 
-        ruta_final = _guardar_mp3_seguro(mp3_tmp, carpeta_final, nombre_seguro(titulo_limpio), file_lock)
+        ruta_final = _guardar_archivo_seguro(salida_tmp, carpeta_final, nombre_seguro(titulo_limpio), fmt, file_lock)
         rel_filename = ruta_final.relative_to(destino).as_posix()
 
         if on_metadata is not None:
