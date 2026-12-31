@@ -226,6 +226,14 @@
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
     }
 
+    .form-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
     .option-row {
       display: inline-flex;
       align-items: center;
@@ -234,6 +242,20 @@
       color: var(--muted);
       cursor: pointer;
       width: fit-content;
+    }
+
+    .btn-csv {
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 5px 11px;
+      font-size: 0.8rem;
+      border-radius: 9px;
+    }
+
+    .btn-csv:hover:not(:disabled) {
+      background: var(--input-bg);
+      border-color: var(--accent);
+      color: var(--accent);
     }
 
     .option-row input[type="checkbox"] {
@@ -426,6 +448,7 @@
 
     .status-text[data-state="working"] { color: var(--accent); font-weight: 500; }
     .status-text[data-state="done"] { color: var(--success); font-weight: 600; }
+    .status-text[data-state="skipped"] { color: var(--muted); font-weight: 500; }
     .status-text[data-state="error"] { color: var(--error); }
     .status-text[data-state="cancelled"] { color: var(--warning); }
 
@@ -452,6 +475,7 @@
     }
 
     progress[data-state="done"] { --progress-bar-fill: var(--success); }
+    progress[data-state="skipped"] { --progress-bar-fill: var(--muted); }
     progress[data-state="error"] { --progress-bar-fill: var(--error); }
     progress[data-state="cancelled"] { --progress-bar-fill: var(--warning); }
 
@@ -543,16 +567,27 @@
         ></textarea>
         <button id="btn-add" class="btn-secondary" type="submit">Agregar</button>
       </div>
-      <label class="option-row" for="official-only">
-        <input id="official-only" type="checkbox" checked>
-        <span>Solo versiones oficiales (sin en vivo, covers ni lyrics)</span>
-      </label>
+      <div class="form-toolbar">
+        <label class="option-row" for="official-only">
+          <input id="official-only" type="checkbox" checked>
+          <span>Solo versiones oficiales (sin en vivo, covers ni lyrics)</span>
+        </label>
+        <button id="btn-csv" class="btn-ghost btn-csv" type="button" title="Importar playlist desde un archivo CSV (Spotify, Exportify, TuneMyMusic o lista simple)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="12" y1="18" x2="12" y2="12"/>
+            <line x1="9" y1="15" x2="15" y2="15"/>
+          </svg>
+          Importar CSV
+        </button>
+      </div>
     </form>
 
     <section class="queue-wrap" aria-label="Cola de descargas">
       <div id="empty-state" class="empty-state">
         Tu cola está vacía.<br>
-        Pegá 1 o varias canciones arriba y apretá <strong>Agregar</strong> (o Ctrl+Enter).
+        Pegá canciones arriba, apretá <strong>Agregar</strong> (o Ctrl+Enter) o importá un <strong>CSV</strong>.
       </div>
       <table id="queue-table" class="hidden">
         <thead>
@@ -592,6 +627,7 @@
     const addForm = document.getElementById("add-form");
     const songsInput = document.getElementById("songs-input");
     const officialOnly = document.getElementById("official-only");
+    const btnCsv = document.getElementById("btn-csv");
     const emptyState = document.getElementById("empty-state");
     const queueTable = document.getElementById("queue-table");
     const queueBody = document.getElementById("queue-body");
@@ -686,13 +722,42 @@
       updateControls();
     }
 
+    function formatAddSummary(res) {
+      const parts = [];
+      const prefix = res.source === "csv" && res.filename ? `CSV (${res.filename}): ` : "";
+      const added = res.added || 0;
+      const dups = res.duplicates || 0;
+      const already = res.already_downloaded || 0;
+
+      if (added > 0) {
+        parts.push(`${added} ${added === 1 ? "agregada" : "agregadas"}`);
+      } else {
+        parts.push("Sin canciones nuevas");
+      }
+      if (dups > 0) {
+        parts.push(`${dups} ${dups === 1 ? "repetida" : "repetidas"}`);
+      }
+      if (already > 0) {
+        parts.push(`${already} ya ${already === 1 ? "descargada" : "descargadas"}`);
+      }
+      return `${prefix}${parts.join(" · ")}.`;
+    }
+
+    let pendingNotice = "";
+
+    function showNotice(msg) {
+      pendingNotice = msg;
+      summaryEl.textContent = msg;
+    }
+
     function updateControls(overrideSummary) {
       const items = state.items || [];
       const runnable = items.filter((it) => ["pending", "error", "cancelled"].includes(it.state)).length;
       const done = items.filter((it) => it.state === "done").length;
+      const skipped = items.filter((it) => it.state === "skipped").length;
       const errors = items.filter((it) => it.state === "error").length;
       const cancelled = items.filter((it) => it.state === "cancelled").length;
-      const clearable = done + cancelled;
+      const clearable = done + skipped + cancelled;
 
       officialOnly.disabled = state.running;
       btnStart.disabled = state.running || runnable === 0;
@@ -702,14 +767,18 @@
       btnClear.classList.toggle("hidden", state.running || clearable === 0);
 
       if (overrideSummary) {
+        pendingNotice = "";
         summaryEl.textContent = overrideSummary;
+      } else if (pendingNotice) {
+        summaryEl.textContent = pendingNotice;
       } else if (state.running) {
-        summaryEl.textContent = `Descargando en paralelo… ${done} de ${items.length} listas.`;
+        summaryEl.textContent = `Descargando en paralelo… ${done + skipped} de ${items.length} procesadas.`;
       } else if (items.length === 0) {
-        summaryEl.textContent = "Listo para agregar canciones.";
+        summaryEl.textContent = "Listo para agregar canciones o importar un CSV.";
       } else {
         const parts = [`${items.length} en cola`];
         if (done) parts.push(`${done} listas`);
+        if (skipped) parts.push(`${skipped} ya descargadas`);
         if (errors) parts.push(`${errors} con error`);
         if (cancelled) parts.push(`${cancelled} canceladas`);
         summaryEl.textContent = parts.join(" · ");
@@ -721,6 +790,7 @@
         state = { running: Boolean(evt.running), items: evt.items || [] };
         renderSnapshot();
       } else if (evt.type === "item") {
+        pendingNotice = "";
         const updated = evt.item;
         const idx = state.items.findIndex((it) => it.id === updated.id);
         if (idx >= 0) {
@@ -736,13 +806,16 @@
           renderSnapshot();
         }
       } else if (evt.type === "cancelling") {
+        pendingNotice = "";
         btnCancel.disabled = true;
         summaryEl.textContent = "Cancelando descargas en curso…";
       } else if (evt.type === "finished") {
+        pendingNotice = "";
         state = { running: false, items: evt.items || [] };
         renderSnapshot();
         const s = evt.summary || {};
         const parts = [`${s.done || 0} descargadas`];
+        if (s.skipped) parts.push(`${s.skipped} ya descargadas`);
         if (s.error) parts.push(`${s.error} con error`);
         if (s.cancelled) parts.push(`${s.cancelled} canceladas`);
         updateControls(`Terminado: ${parts.join(" · ")}.`);
@@ -771,29 +844,53 @@
       }
       const res = await window.pywebview.api.add_songs(raw);
       if (res && res.ok) {
-        songsInput.value = "";
+        if (res.added > 0) {
+          songsInput.value = "";
+        }
         songsInput.focus();
+        showNotice(formatAddSummary(res));
       } else if (res && res.error) {
-        summaryEl.textContent = res.error;
+        showNotice(res.error);
+      }
+    });
+
+    btnCsv.addEventListener("click", async () => {
+      if (!window.pywebview || !window.pywebview.api) {
+        showNotice("La app de escritorio no está conectada.");
+        return;
+      }
+      btnCsv.disabled = true;
+      try {
+        const res = await window.pywebview.api.import_csv();
+        if (res && res.ok) {
+          showNotice(formatAddSummary(res));
+        } else if (res && res.error) {
+          showNotice(res.error);
+        }
+      } finally {
+        btnCsv.disabled = false;
       }
     });
 
     btnStart.addEventListener("click", async () => {
+      pendingNotice = "";
       if (window.pywebview && window.pywebview.api) {
         const res = await window.pywebview.api.start_queue(officialOnly.checked);
         if (res && !res.ok && res.error) {
-          summaryEl.textContent = res.error;
+          showNotice(res.error);
         }
       }
     });
 
     btnCancel.addEventListener("click", async () => {
+      pendingNotice = "";
       if (window.pywebview && window.pywebview.api) {
         await window.pywebview.api.cancel_queue();
       }
     });
 
     btnClear.addEventListener("click", async () => {
+      pendingNotice = "";
       if (window.pywebview && window.pywebview.api) {
         await window.pywebview.api.clear_finished();
       }
