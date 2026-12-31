@@ -31,6 +31,8 @@ from library import cambiar_genero_archivos, eliminar_archivos, escanear_bibliot
 from playlist_import import es_url_expandible, resolver_url_playlist
 from system_tools import (
     AUDIO_PRESETS,
+    DEFAULT_AUDIO_FORMAT,
+    DEFAULT_AUDIO_QUALITY,
     detectar_entorno,
     detectar_hilos_optimos,
     instalar_herramienta,
@@ -43,8 +45,6 @@ ICON_FILE = BASE_DIR / "assets" / "icon.ico"
 DEFAULT_OUTPUT_DIR = BASE_DIR / "descargas"
 
 MAX_HILOS_RED, MAX_HILOS_FFMPEG = detectar_hilos_optimos()
-DEFAULT_AUDIO_FORMAT = "mp3"
-DEFAULT_AUDIO_QUALITY = "320"
 MAX_REINTENTOS = 2
 RETRY_DELAYS = (2.0, 5.0)
 MAX_CSV_BYTES = 10 * 1024 * 1024
@@ -304,30 +304,35 @@ class Api:
             "already_downloaded": already_downloaded,
         }
 
+    def _expandir_lineas(
+        self,
+        lines: list[str],
+        clean_genre: str,
+    ) -> tuple[list[dict], list[str], list[str]]:
+        entries: list[dict] = []
+        warnings: list[str] = []
+        playlist_errors: list[str] = []
+        for line in lines:
+            if not es_url_expandible(line):
+                entries.append({"query": line, "genre": clean_genre})
+                continue
+            try:
+                resolved = resolver_url_playlist(line)
+                for q in resolved.get("queries") or []:
+                    entries.append({"query": q, "genre": clean_genre})
+                if resolved.get("warning"):
+                    warnings.append(str(resolved["warning"]))
+            except Exception as exc:
+                playlist_errors.append(str(exc))
+        return entries, warnings, playlist_errors
+
     def add_songs(self, raw_text: str, genre: str = "") -> dict:
         """Agrega canciones, URLs directas o playlists (YT/YT Music/SC/Bandcamp/Deezer/Spotify)."""
         lines = [line.strip() for line in (raw_text or "").splitlines() if line.strip()]
         if not lines:
             return {"ok": False, "error": "Escribí o pegá al menos una canción."}
 
-        clean_genre = str(genre or "").strip()
-        entries: list[dict] = []
-        warnings: list[str] = []
-        playlist_errors: list[str] = []
-
-        for line in lines:
-            if es_url_expandible(line):
-                try:
-                    resolved = resolver_url_playlist(line)
-                    for q in resolved.get("queries") or []:
-                        entries.append({"query": q, "genre": clean_genre})
-                    if resolved.get("warning"):
-                        warnings.append(str(resolved["warning"]))
-                except Exception as exc:
-                    playlist_errors.append(str(exc))
-            else:
-                entries.append({"query": line, "genre": clean_genre})
-
+        entries, warnings, playlist_errors = self._expandir_lineas(lines, str(genre or "").strip())
         if not entries:
             msg = playlist_errors[0] if playlist_errors else "No se encontraron canciones para agregar."
             return {"ok": False, "error": msg, "playlist_errors": playlist_errors}
@@ -521,14 +526,17 @@ class Api:
         finally:
             self._release_url_key(claimed_url_key)
 
+    def _cancel_item(self, item_id: str) -> ItemState:
+        self._update_item(item_id, state=ItemState.CANCELLED, status="Cancelado", progress=0)
+        return ItemState.CANCELLED
+
     def _download_one(self, item_id: str, official_only: bool) -> ItemState:
         with self._lock:
             query = self._items[item_id]["query"]
             genre = str(self._items[item_id].get("genre") or "")
 
         if self._cancel_event.is_set():
-            self._update_item(item_id, state=ItemState.CANCELLED, status="Cancelado", progress=0)
-            return ItemState.CANCELLED
+            return self._cancel_item(item_id)
 
         existente = self.history.buscar_existente(query, output_dir=self.output_dir)
         if existente:
@@ -542,16 +550,14 @@ class Api:
 
         for intento in range(self.max_reintentos + 1):
             if self._cancel_event.is_set():
-                self._update_item(item_id, state=ItemState.CANCELLED, status="Cancelado", progress=0)
-                return ItemState.CANCELLED
+                return self._cancel_item(item_id)
 
             outcome = self._execute_attempt(item_id, query, genre, official_only, intento)
             if isinstance(outcome, ItemState):
                 return outcome
 
             if self._cancel_event.is_set():
-                self._update_item(item_id, state=ItemState.CANCELLED, status="Cancelado", progress=0)
-                return ItemState.CANCELLED
+                return self._cancel_item(item_id)
 
             if intento < self.max_reintentos and es_error_reintentable(outcome):
                 delay = self.retry_delays[min(intento, len(self.retry_delays) - 1)]
@@ -563,8 +569,7 @@ class Api:
                     retries=intento + 1,
                 )
                 if self._cancel_event.wait(delay):
-                    self._update_item(item_id, state=ItemState.CANCELLED, status="Cancelado", progress=0)
-                    return ItemState.CANCELLED
+                    return self._cancel_item(item_id)
                 continue
 
             sufijo = f" (tras {intento + 1} intentos)" if intento > 0 else ""
@@ -748,23 +753,32 @@ class Api:
         """Restablece la carpeta destino a la carpeta por defecto (``descargas/``)."""
         return self.set_output_dir(str(self._default_output_dir))
 
-    def _get_audio_combo(self) -> tuple[str, str]:
-        prefs = self._read_prefs()
+    def _update_prefs(self, **changes) -> None:
+        with self._file_lock:
+            prefs = self._read_prefs()
+            prefs.update(changes)
+            self._write_prefs(prefs)
+
+    def _audio_combo_from(self, prefs: dict) -> tuple[str, str]:
         fmt = str(prefs.get("audio_format") or DEFAULT_AUDIO_FORMAT).strip().lower()
         qual = str(prefs.get("audio_quality") or DEFAULT_AUDIO_QUALITY).strip().lower()
         if validar_formato_calidad(fmt, qual):
             return fmt, qual
         return DEFAULT_AUDIO_FORMAT, DEFAULT_AUDIO_QUALITY
 
+    def _get_audio_combo(self) -> tuple[str, str]:
+        return self._audio_combo_from(self._read_prefs())
+
     def get_settings(self) -> dict:
         """Devuelve todas las preferencias persistidas, hilos óptimos y presets."""
         prefs = self._read_prefs()
-        fmt, qual = self._get_audio_combo()
+        fmt, qual = self._audio_combo_from(prefs)
+        theme_val = str(prefs.get("theme") or "").strip().lower()
         official = prefs.get("official_only")
         official_bool = True if official is None else bool(official)
         return {
             "output_dir": str(self.output_dir),
-            "theme": self.get_theme(),
+            "theme": theme_val if theme_val in _VALID_THEMES else "",
             "audio_format": fmt,
             "audio_quality": qual,
             "official_only": official_bool,
@@ -780,20 +794,13 @@ class Api:
         qual = str(audio_quality or "").strip().lower()
         if not validar_formato_calidad(fmt, qual):
             return {"ok": False, "error": "Combinación de formato y calidad no válida."}
-        with self._file_lock:
-            prefs = self._read_prefs()
-            prefs["audio_format"] = fmt
-            prefs["audio_quality"] = qual
-            self._write_prefs(prefs)
+        self._update_prefs(audio_format=fmt, audio_quality=qual)
         return {"ok": True, "audio_format": fmt, "audio_quality": qual}
 
     def set_official_only(self, enabled: bool) -> dict:
         """Guarda la preferencia 'Solo versiones oficiales' en disco."""
         val = bool(enabled)
-        with self._file_lock:
-            prefs = self._read_prefs()
-            prefs["official_only"] = val
-            self._write_prefs(prefs)
+        self._update_prefs(official_only=val)
         return {"ok": True, "official_only": val}
 
     def get_system_env(self) -> dict:
@@ -817,10 +824,7 @@ class Api:
         value = str(theme or "").strip().lower()
         if value not in _VALID_THEMES:
             return {"ok": False, "error": "Tema inválido. Usá 'light', 'dark' o ''."}
-        with self._file_lock:
-            prefs = self._read_prefs()
-            prefs["theme"] = value
-            self._write_prefs(prefs)
+        self._update_prefs(theme=value)
         return {"ok": True, "theme": value}
 
 
