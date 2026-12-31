@@ -195,45 +195,34 @@ class Api:
         """Devuelve el estado actual de la cola."""
         return self._snapshot()
 
-    def _add_entries(self, entries: list[dict], *, source: str = "manual") -> dict:
-        """Agrega entradas ``{query, genre}`` evitando duplicados y ya descargadas."""
-        added = 0
-        duplicates = 0
-        already_downloaded = 0
-
-        with self._lock:
-            existing_keys = {
-                clave_consulta(self._items[iid]["query"])
-                for iid in self._order
-                if iid in self._items
-            }
-
+    def _deduplicar_entradas(
+        self,
+        entries: list[dict],
+        existing_keys: set[str],
+    ) -> tuple[list[tuple[str, dict]], int, int]:
         seen_batch: set[str] = set()
         new_items: list[tuple[str, dict]] = []
+        duplicates = 0
+        already_downloaded = 0
 
         for entry in entries:
             query = str(entry.get("query") or "").strip()
             genre = str(entry.get("genre") or "").strip()
-            if not query:
-                continue
-            key = clave_consulta(query)
+            key = clave_consulta(query) if query else ""
             if not key or key == "q:":
                 continue
             if key in seen_batch or key in existing_keys:
                 duplicates += 1
                 continue
-
             if self.history.buscar_existente(query, output_dir=self.output_dir):
                 already_downloaded += 1
                 continue
-
             seen_batch.add(key)
-            item_id = uuid.uuid4().hex[:10]
             new_items.append(
                 (
                     key,
                     {
-                        "id": item_id,
+                        "id": uuid.uuid4().hex[:10],
                         "query": query,
                         "genre": genre,
                         "state": ItemState.PENDING,
@@ -244,12 +233,22 @@ class Api:
                     },
                 )
             )
+        return new_items, duplicates, already_downloaded
 
+    def _add_entries(self, entries: list[dict], *, source: str = "manual") -> dict:
+        """Agrega entradas ``{query, genre}`` evitando duplicados y ya descargadas."""
+        with self._lock:
+            existing_keys = {
+                clave_consulta(self._items[iid]["query"])
+                for iid in self._order
+                if iid in self._items
+            }
+
+        new_items, duplicates, already_downloaded = self._deduplicar_entradas(entries, existing_keys)
+        added = 0
         if new_items:
             with self._lock:
-                current_keys = {
-                    clave_consulta(it["query"]) for it in self._items.values()
-                }
+                current_keys = {clave_consulta(it["query"]) for it in self._items.values()}
                 for key, item in new_items:
                     if key in current_keys:
                         duplicates += 1
@@ -277,14 +276,14 @@ class Api:
         return self._add_entries([{"query": q, "genre": clean_genre} for q in lines], source="manual")
 
     def set_item_genre(self, item_id: str, genre: str) -> dict:
-        """Actualiza el género de una canción pendiente o con error."""
+        """Actualiza el género de una canción editable (pendiente, error o cancelada)."""
         clean_genre = str(genre or "").strip()[:60]
         with self._lock:
             item = self._items.get(item_id)
             if not item:
                 return {"ok": False, "error": "Canción no encontrada."}
-            if item["state"] == ItemState.WORKING:
-                return {"ok": False, "error": "No se puede cambiar el género mientras se descarga."}
+            if item["state"] not in _RUNNABLE_STATES:
+                return {"ok": False, "error": "Solo podés cambiar el género antes de descargar."}
             item["genre"] = clean_genre
             copy_item = dict(item)
         self._emit_event({"type": "item", "item": copy_item})
@@ -429,10 +428,6 @@ class Api:
                 on_metadata=meta_box.update,
             )
             rel_name = str(meta_box.get("filename") or ruta.name)
-            try:
-                rel_name = ruta.relative_to(self.output_dir).as_posix()
-            except ValueError:
-                pass
             self.history.registrar(
                 query,
                 rel_name,
