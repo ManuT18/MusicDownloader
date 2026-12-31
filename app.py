@@ -35,7 +35,7 @@ MAX_HILOS_FFMPEG = 2
 MAX_REINTENTOS = 2
 RETRY_DELAYS = (2.0, 5.0)
 _VALID_THEMES = frozenset({"light", "dark", ""})
-_THEME_BG = {"light": "#f3f6f4", "dark": "#0d1012"}
+_THEME_BG = {"light": "#e4ebe6", "dark": "#0d1012"}
 PREFS_FILENAME = ".prefs.json"
 
 
