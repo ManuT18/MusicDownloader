@@ -16,30 +16,68 @@ from history import COPY_SUFFIX_RE, DASH_SPLIT_RE, es_url, normalizar_texto
 MAX_COVER_BYTES = 5 * 1024 * 1024
 MAX_COVER_PX = 1000
 
+_FULLWIDTH_MAP = str.maketrans(
+    {
+        "＂": '"',
+        "？": "?",
+        "⧸": "/",
+        "｜": "|",
+        "│": "|",
+        "：": ":",
+        "（": "(",
+        "）": ")",
+    }
+)
+
 _NOISE_BRACKETS_RE = re.compile(
     r"\s*[\(\[]\s*(?:"
     r"official\s+(?:music\s+|lyric\s+|hd\s+|4k\s+)?(?:video|audio|visualizer)|"
-    r"(?:video|audio|videoclip|clip)\s+oficial|"
-    r"lyric\s+video|video\s+lyric|lyrics|con\s+letra|letra|subtitulado|"
-    r"hd|hq|4k|uhd|1080p|720p|topic|explicit|clean\s+version|original\s+mix"
+    r"(?:video|audio|videoclip|video\s+clip|clip)\s+oficial|"
+    r"video\s+(?:lyric|con\s+letra)(?:\s+\d{4})?|"
+    r"pseudo\s+video|lyric\s+video|video\s+lyric|lyrics|con\s+letra|letra|subtitulado|"
+    r"audio|hd|hq|4k|uhd|1080p|720p|topic|explicit|clean\s+version|original\s+mix"
     r")\s*[\)\]]\s*",
     re.IGNORECASE,
 )
-_TRAILING_NOISE_RE = re.compile(r"\s*[-–|]\s*(?:official\s+(?:music\s+)?video|official\s+audio|audio\s+oficial|video\s+oficial|hd|4k)\s*$", re.IGNORECASE)
+_PIPE_NOISE_RE = re.compile(
+    r"\s*\|\s*(?:"
+    r"(?:video\s+lyric|lyric\s+video|video\s+con\s+letra|video\s+oficial|"
+    r"audio\s+oficial(?:\s+con\s+letra)?|videoclip\s+oficial|video\s+clip\s+oficial|"
+    r"official\s+(?:music\s+)?video|official\s+audio|pseudo\s+video|visualizer|"
+    r"con\s+letra|letra|lyrics|leader\s+music|reggaeton\s+nuevo|cd\s+.+)"
+    r"(?:\s+\d{4})?"
+    r")\s*$",
+    re.IGNORECASE,
+)
+_TRAILING_NOISE_RE = re.compile(
+    r"\s*(?:[-–|,]\s*)?(?:"
+    r"official\s+(?:music\s+)?video|official\s+audio|"
+    r"audio\s+oficial(?:\s+con\s+letra)?|video\s+oficial|videoclip\s+oficial|video\s+clip\s+oficial|"
+    r"video\s+lyric(?:\s+\d{4})?|video\s+con\s+letra|pseudo\s+video|"
+    r"hd|4k"
+    r")\s*$",
+    re.IGNORECASE,
+)
 _CHANNEL_SUFFIX_RE = re.compile(r"\s*(?:-\s*topic|vevo|official|oficial)\s*$", re.IGNORECASE)
 
 
 def limpiar_titulo(titulo: str) -> str:
-    """Elimina sufijos basura típicos de YouTube conservando etiquetas musicales reales."""
-    texto = (titulo or "").strip()
+    """Elimina sufijos basura típicos de YouTube y normaliza puntuación fullwidth."""
+    texto = (titulo or "").translate(_FULLWIDTH_MAP).strip()
     while True:
         nuevo = _NOISE_BRACKETS_RE.sub(" ", texto)
+        nuevo = _PIPE_NOISE_RE.sub("", nuevo)
         nuevo = _TRAILING_NOISE_RE.sub("", nuevo)
         nuevo = COPY_SUFFIX_RE.sub("", nuevo)
-        nuevo = re.sub(r"\s{2,}", " ", nuevo).strip(" -–—|")
+        nuevo = re.sub(r"\s{2,}", " ", nuevo).strip(" -–—|,")
         if nuevo == texto:
             break
         texto = nuevo
+    # Cualquier separador "|" significativo restante (ej. "Un Finde | CROSSOVER #2") pasa a " - "
+    texto = re.sub(r"\s*\|\s*", " - ", texto).strip(" -–—|,")
+    # Si el título quedó entero envuelto en comillas, quitarlas
+    if len(texto) >= 2 and texto[0] == '"' and texto[-1] == '"':
+        texto = texto[1:-1].strip()
     return texto or (titulo or "").strip()
 
 
@@ -53,7 +91,8 @@ def _limpiar_canal(canal: str) -> str:
     return limpio or texto
 
 
-def _quitar_prefijo_artista(titulo: str, artist: str) -> str:
+def quitar_prefijo_artista(titulo: str, artist: str) -> str:
+    """Quita el nombre del artista al inicio del título (con guion o entre comillas)."""
     if not artist or not titulo:
         return titulo
     art_norm = normalizar_texto(artist)
@@ -62,6 +101,12 @@ def _quitar_prefijo_artista(titulo: str, artist: str) -> str:
     partes = DASH_SPLIT_RE.split(titulo, maxsplit=1)
     if len(partes) == 2 and normalizar_texto(partes[0]) == art_norm and partes[1].strip():
         return partes[1].strip()
+    # Caso sin guion: ej. Ke Personajes "Adiós Amor & Oye Mujer"
+    match = re.match(rf"^{re.escape(artist.strip())}\s+(.+)$", titulo.strip(), re.IGNORECASE)
+    if match:
+        resto = match.group(1).strip()
+        if resto and resto[0] in ('"', "'", "“"):
+            return resto.strip('"\'“”').strip()
     return titulo
 
 
@@ -73,23 +118,31 @@ def extraer_artista_titulo(titulo_yt: str, canal: str = "", consulta: str = "") 
     # 1. Canal Topic de YouTube Music: el canal es la fuente oficial del artista
     if es_topic:
         artista = _limpiar_canal(canal)
-        return artista, limpiar_titulo(_quitar_prefijo_artista(titulo_limpio, artista))
+        return artista, limpiar_titulo(quitar_prefijo_artista(titulo_limpio, artista))
 
     # 2. Si el título de YouTube trae "Artista - Título", separarlo directamente
     partes_yt = DASH_SPLIT_RE.split(titulo_limpio, maxsplit=1)
     if len(partes_yt) == 2 and partes_yt[0].strip() and partes_yt[1].strip():
-        return partes_yt[0].strip(), limpiar_titulo(partes_yt[1])
+        # Solo si no viene de una consulta sin guion idéntica al artista (ej. Ke Personajes "...")
+        if not (consulta and not es_url(consulta) and normalizar_texto(consulta) == normalizar_texto(partes_yt[0])):
+            return partes_yt[0].strip(), limpiar_titulo(partes_yt[1])
 
     # 3. Si la consulta traía "Artista - Título", usar ese artista
     consulta_txt = "" if es_url(consulta) else (consulta or "").strip()
     partes_q = DASH_SPLIT_RE.split(consulta_txt, maxsplit=1)
     if len(partes_q) == 2 and partes_q[0].strip():
         artista = partes_q[0].strip()
-        return artista, limpiar_titulo(_quitar_prefijo_artista(titulo_limpio, artista))
+        return artista, limpiar_titulo(quitar_prefijo_artista(titulo_limpio, artista))
 
-    # 4. Fallback al nombre del canal limpio (si existe)
+    # 4. Si la consulta es solo el nombre del artista y coincide al inicio del título
+    if consulta_txt:
+        sin_prefijo = quitar_prefijo_artista(titulo_limpio, consulta_txt)
+        if sin_prefijo != titulo_limpio:
+            return consulta_txt, limpiar_titulo(sin_prefijo)
+
+    # 5. Fallback al nombre del canal limpio (si existe)
     artista = _limpiar_canal(canal)
-    return artista, limpiar_titulo(_quitar_prefijo_artista(titulo_limpio, artista))
+    return artista, limpiar_titulo(quitar_prefijo_artista(titulo_limpio, artista))
 
 
 def normalizar_caratula(raw: bytes, mime: str = "") -> tuple[bytes, str] | None:

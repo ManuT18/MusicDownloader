@@ -62,6 +62,33 @@ class TestTags(unittest.TestCase):
         self.assertEqual(limpiar_titulo("Song Name [Official Music Video] (4K)"), "Song Name")
         self.assertEqual(limpiar_titulo("Track (Lyrics) (Official Visualizer)"), "Track")
         self.assertEqual(limpiar_titulo("Track (Club Remix)"), "Track (Club Remix)")
+        self.assertEqual(limpiar_titulo("Amor clasificado │ Video Lyric"), "Amor clasificado")
+        self.assertEqual(limpiar_titulo("Lo mejor del amor │ Video Lyric 2020"), "Lo mejor del amor")
+        self.assertEqual(limpiar_titulo("Un dia sin ti │ Cd Una guitarra y una muchacha"), "Un dia sin ti")
+        self.assertEqual(limpiar_titulo("Jurabas Tu ｜ Video con Letra"), "Jurabas Tu")
+        self.assertEqual(limpiar_titulo("Se Parece mas a Ti [Video Lyric]"), "Se Parece mas a Ti")
+        self.assertEqual(limpiar_titulo("Persiana Americana (Pseudo Video)"), "Persiana Americana")
+        self.assertEqual(limpiar_titulo("Laura se te ve la tanga │ Video Clip Oficial"), "Laura se te ve la tanga")
+        self.assertEqual(limpiar_titulo("Soy Sabalero ｜ Leader Music"), "Soy Sabalero")
+        self.assertEqual(limpiar_titulo("Pepas (Audio)"), "Pepas")
+        self.assertEqual(
+            limpiar_titulo("Travesuras ｜ Audio Oficial Con Letra ｜ Reggaeton Nuevo 2014"),
+            "Travesuras",
+        )
+        self.assertEqual(
+            limpiar_titulo("Cuando No Era Cantante Remix , Official video"),
+            "Cuando No Era Cantante Remix",
+        )
+        self.assertEqual(limpiar_titulo("¿Quién Se Tomó Todo El Vino？ (Live)"), "¿Quién Se Tomó Todo El Vino? (Live)")
+        self.assertEqual(limpiar_titulo("La Carretera ⧸ Quien Dice"), "La Carretera / Quien Dice")
+        self.assertEqual(limpiar_titulo("Un Finde ｜ CROSSOVER #2"), "Un Finde - CROSSOVER #2")
+        self.assertEqual(
+            extraer_artista_titulo(
+                "Ke Personajes ＂Adiós Amor & Oye Mujer＂ Videoclip Oficial",
+                consulta="Ke Personajes",
+            ),
+            ("Ke Personajes", "Adiós Amor & Oye Mujer"),
+        )
 
     def test_extraer_artista_titulo_prefers_clean_title_and_artist(self) -> None:
         self.assertEqual(
@@ -237,15 +264,15 @@ class TestGenreAndSubfolders(unittest.TestCase):
                 raw.write_bytes(b"raw")
                 return raw, {"title": fake_entry["title"], "channel": fake_entry["channel"], "thumbnail": ""}
 
-            def fake_convert(ffmpeg_bin, crudo, mp3_tmp, calidad, sem, on_progress, check_cancel):
-                _crear_mp3_silencio(mp3_tmp)
+            def fake_convert(ffmpeg_bin, crudo, salida_tmp, formato, calidad, sem, on_progress, check_cancel):
+                _crear_mp3_silencio(salida_tmp)
 
             meta: dict = {}
             with (
                 patch.object(downloader, "_buscar_candidatos", return_value=[fake_entry]),
                 patch.object(downloader.shutil, "which", return_value="ffmpeg"),
                 patch.object(downloader, "_descargar_audio_crudo", side_effect=fake_raw),
-                patch.object(downloader, "_convertir_a_mp3", side_effect=fake_convert),
+                patch.object(downloader, "_convertir_audio", side_effect=fake_convert),
             ):
                 ruta = downloader.descargar_cancion(
                     "Soda Stereo - De Música Ligera",
