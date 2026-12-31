@@ -35,7 +35,7 @@ MAX_HILOS_FFMPEG = 2
 MAX_REINTENTOS = 2
 RETRY_DELAYS = (2.0, 5.0)
 _VALID_THEMES = frozenset({"light", "dark", ""})
-_THEME_BG = {"light": "#f4f6fa", "dark": "#0e1116"}
+_THEME_BG = {"light": "#faf4f2", "dark": "#120f12"}
 PREFS_FILENAME = ".prefs.json"
 
 
@@ -532,7 +532,7 @@ class Api:
 
 def main() -> int:
     api = Api(DEFAULT_OUTPUT_DIR)
-    initial_bg = _THEME_BG.get(api.get_theme(), "#0e1116")
+    initial_bg = _THEME_BG.get(api.get_theme(), "#120f12")
     window = webview.create_window(
         title="MusicDownloader",
         url=UI_FILE.as_uri(),
