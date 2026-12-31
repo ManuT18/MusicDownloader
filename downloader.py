@@ -19,6 +19,7 @@ from typing import Callable
 import yt_dlp
 
 from history import es_url, normalizar_texto as _normalizar
+from tags import descargar_caratula, escribir_tags_mp3, extraer_artista_titulo
 
 DURACION_MIN_SEG = 30
 DURACION_MAX_SEG = 720  # 12 minutos: evita bajar álbumes completos
@@ -572,11 +573,16 @@ def descargar_cancion(
     file_lock: threading.Lock | None = None,
     check_duplicate: DuplicateCallback | None = None,
     on_metadata: MetadataCallback | None = None,
+    genero: str = "",
+    escribir_tags: bool = True,
+    incrustar_caratula: bool = True,
 ) -> Path:
     """Busca (si no es URL) y descarga 1 sola canción en MP3.
 
     Separa la descarga de red de la conversión FFmpeg para permitir descargas
     en paralelo controladas con ``ffmpeg_semaphore`` y cancelación con ``cancel_event``.
+    Guarda el archivo solo con el título limpio; el artista, título, género y
+    carátula quedan en los metadatos ID3v2.3.
     """
     def _check_cancel() -> None:
         if cancel_event is not None and cancel_event.is_set():
@@ -596,6 +602,9 @@ def descargar_cancion(
     _check_cancel()
     destino = Path(carpeta_destino)
     destino.mkdir(parents=True, exist_ok=True)
+    genero_limpio = (genero or "").strip()
+    carpeta_final = destino / nombre_seguro(genero_limpio, max_len=60) if genero_limpio else destino
+    carpeta_final.mkdir(parents=True, exist_ok=True)
 
     url_objetivo, titulo_sugerido, canal_fuente = _resolver_objetivo(
         texto, solo_oficiales, on_progress, on_source, _check_cancel
@@ -620,15 +629,37 @@ def descargar_cancion(
             if on_source and canal_fuente:
                 on_source(canal_fuente)
 
-        titulo = titulo_sugerido or str((info_final or {}).get("title") or "cancion")
-        ruta_final = _guardar_mp3_seguro(mp3_tmp, destino, nombre_seguro(titulo), file_lock)
+        titulo_raw = titulo_sugerido or str((info_final or {}).get("title") or "cancion")
+        artista, titulo_limpio = extraer_artista_titulo(titulo_raw, canal=canal_fuente, consulta=texto)
+
+        if escribir_tags:
+            cover_bytes: bytes | None = None
+            cover_mime = "image/jpeg"
+            thumb_url = str((info_final or {}).get("thumbnail") or "")
+            if incrustar_caratula and thumb_url:
+                cover = descargar_caratula(thumb_url)
+                if cover is not None:
+                    cover_bytes, cover_mime = cover
+            escribir_tags_mp3(
+                mp3_tmp,
+                artist=artista,
+                title=titulo_limpio,
+                genre=genero_limpio,
+                cover_bytes=cover_bytes,
+                cover_mime=cover_mime,
+            )
+
+        ruta_final = _guardar_mp3_seguro(mp3_tmp, carpeta_final, nombre_seguro(titulo_limpio), file_lock)
+        rel_filename = ruta_final.relative_to(destino).as_posix()
 
         if on_metadata is not None:
             on_metadata({
                 "url": url_objetivo,
-                "title": titulo,
+                "title": titulo_limpio,
+                "artist": artista,
+                "genre": genero_limpio,
                 "channel": canal_fuente,
-                "filename": ruta_final.name,
+                "filename": rel_filename,
             })
         if on_progress:
             on_progress(100.0, "Completado")
@@ -643,6 +674,7 @@ def main() -> int:
     )
     parser.add_argument("cancion", help='Nombre ("Artista - Canción") o URL de YouTube')
     parser.add_argument("-o", "--carpeta", default="descargas", help="Carpeta destino (por defecto: descargas)")
+    parser.add_argument("-g", "--genero", default="", help="Género opcional (crea subcarpeta y tag ID3)")
     parser.add_argument(
         "--cualquiera",
         action="store_true",
@@ -658,6 +690,7 @@ def main() -> int:
         args.cancion,
         carpeta_destino=args.carpeta,
         solo_oficiales=not args.cualquiera,
+        genero=args.genero,
         on_progress=_imprimir,
         on_source=lambda c: canal_box.append(c),
     )

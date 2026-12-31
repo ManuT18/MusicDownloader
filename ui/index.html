@@ -498,9 +498,69 @@
       border-bottom: 1px solid var(--border);
     }
 
-    th.col-song { width: 46%; }
-    th.col-status { width: 32%; }
-    th.col-progress { width: 22%; }
+    th.col-song { width: 38%; }
+    th.col-genre { width: 18%; }
+    th.col-status { width: 26%; }
+    th.col-progress { width: 18%; }
+
+    .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .genre-input {
+      width: 150px;
+      height: 30px;
+      padding: 0 9px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--input-bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.8rem;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .genre-input::placeholder {
+      color: var(--muted);
+    }
+
+    .genre-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+    }
+
+    .row-genre-input {
+      width: 100%;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.78rem;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .row-genre-input::placeholder {
+      color: var(--muted);
+    }
+
+    .row-genre-input:focus {
+      border-color: var(--accent);
+    }
+
+    .row-genre-input:disabled {
+      opacity: 0.65;
+      background: transparent;
+      border-color: transparent;
+      padding-left: 0;
+    }
 
     tbody tr {
       border-bottom: 1px solid var(--border);
@@ -717,9 +777,10 @@
         padding: 11px 16px;
       }
 
-      th.col-song { width: 48%; }
-      th.col-status { width: 32%; }
-      th.col-progress { width: 20%; }
+      th.col-song { width: 40%; }
+      th.col-genre { width: 18%; }
+      th.col-status { width: 25%; }
+      th.col-progress { width: 17%; }
     }
 
     /* Ventanas angostas / pantalla dividida: tabla convertida en tarjetas apiladas */
@@ -807,6 +868,16 @@
       }
 
       .btn-csv {
+        width: 100%;
+      }
+
+      .toolbar-right {
+        width: 100%;
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .genre-input {
         width: 100%;
       }
     }
@@ -909,15 +980,41 @@
           <input id="official-only" type="checkbox" checked>
           <span>Solo versiones oficiales (sin en vivo, covers ni lyrics)</span>
         </label>
-        <button id="btn-csv" class="btn-ghost btn-csv" type="button" title="Importar playlist desde un archivo CSV (Spotify, Exportify, TuneMyMusic o lista simple)">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-            <polyline points="14 2 14 8 20 8"/>
-            <line x1="12" y1="18" x2="12" y2="12"/>
-            <line x1="9" y1="15" x2="15" y2="15"/>
-          </svg>
-          Importar CSV
-        </button>
+        <div class="toolbar-right">
+          <label class="sr-only" for="genre-input">Género (opcional)</label>
+          <input
+            id="genre-input"
+            class="genre-input"
+            type="text"
+            list="genre-list"
+            maxlength="60"
+            placeholder="Género (opcional)"
+            title="Crea subcarpeta en descargas/ y guarda el tag Genre (ID3v2.3)"
+          >
+          <datalist id="genre-list">
+            <option value="Techno"></option>
+            <option value="Tech House"></option>
+            <option value="House"></option>
+            <option value="Melodic Techno"></option>
+            <option value="Electronic"></option>
+            <option value="Reggaeton"></option>
+            <option value="Cachengue"></option>
+            <option value="Cumbia"></option>
+            <option value="Pop"></option>
+            <option value="Rock"></option>
+            <option value="Hip Hop"></option>
+            <option value="R&amp;B"></option>
+          </datalist>
+          <button id="btn-csv" class="btn-ghost btn-csv" type="button" title="Importar playlist desde un archivo CSV (Spotify, Exportify, TuneMyMusic o lista simple)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="12" y1="18" x2="12" y2="12"/>
+              <line x1="9" y1="15" x2="15" y2="15"/>
+            </svg>
+            Importar CSV
+          </button>
+        </div>
       </div>
     </form>
 
@@ -930,6 +1027,7 @@
         <thead>
           <tr>
             <th class="col-song">Canción</th>
+            <th class="col-genre">Género</th>
             <th class="col-status">Estado</th>
             <th class="col-progress">Progreso</th>
           </tr>
@@ -963,6 +1061,7 @@
   <script>
     const addForm = document.getElementById("add-form");
     const songsInput = document.getElementById("songs-input");
+    const genreInput = document.getElementById("genre-input");
     const officialOnly = document.getElementById("official-only");
     const btnCsv = document.getElementById("btn-csv");
     const btnTheme = document.getElementById("btn-theme");
@@ -1002,6 +1101,27 @@
       songWrap.append(songName, btnRemove);
       tdSong.append(songWrap);
 
+      const tdGenre = document.createElement("td");
+      const rowGenre = document.createElement("input");
+      rowGenre.type = "text";
+      rowGenre.className = "row-genre-input";
+      rowGenre.setAttribute("list", "genre-list");
+      rowGenre.maxLength = 60;
+      rowGenre.placeholder = "Sin género";
+      rowGenre.setAttribute("aria-label", `Género de ${item.query}`);
+      rowGenre.addEventListener("change", () => {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.set_item_genre) {
+          window.pywebview.api.set_item_genre(item.id, rowGenre.value.trim());
+        }
+      });
+      rowGenre.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          rowGenre.blur();
+        }
+      });
+      tdGenre.append(rowGenre);
+
       const tdStatus = document.createElement("td");
       const statusSpan = document.createElement("span");
       statusSpan.className = "status-text";
@@ -1014,13 +1134,18 @@
       bar.setAttribute("aria-label", `Progreso de ${item.query}`);
       tdProgress.append(bar);
 
-      tr.append(tdSong, tdStatus, tdProgress);
-      return { tr, songName, statusSpan, bar, btnRemove };
+      tr.append(tdSong, tdGenre, tdStatus, tdProgress);
+      return { tr, songName, rowGenre, statusSpan, bar, btnRemove };
     }
 
     function updateRowDOM(refs, item) {
       refs.songName.textContent = item.query;
       refs.songName.title = item.query;
+      if (document.activeElement !== refs.rowGenre) {
+        refs.rowGenre.value = item.genre || "";
+      }
+      refs.rowGenre.title = item.genre || "Sin género (se guarda en la raíz)";
+      refs.rowGenre.disabled = ["working", "done", "skipped"].includes(item.state);
       refs.statusSpan.textContent = item.status || "";
       refs.statusSpan.title = item.status || "";
       refs.statusSpan.dataset.state = item.state || "pending";
@@ -1181,7 +1306,7 @@
         summaryEl.textContent = "La app de escritorio no está conectada.";
         return;
       }
-      const res = await window.pywebview.api.add_songs(raw);
+      const res = await window.pywebview.api.add_songs(raw, genreInput.value.trim());
       if (res && res.ok) {
         if (res.added > 0) {
           songsInput.value = "";

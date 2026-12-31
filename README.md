@@ -8,17 +8,23 @@ Aplicación de escritorio para descargar y organizar música (MP3 320 kbps por d
 - [x] **Paso 1:** Descargar 1 sola canción (motor mínimo por consola).
 - [x] **Paso 2:** Primera ventana mínima y moderna (`pywebview`).
 - [x] **Paso 3:** Cola de varias canciones con progreso y cancelación.
-- [x] **Paso 4:** Importar CSV, evitar repetidos y reintento automático.
-- [ ] **Paso 5:** Tags limpios, carátula y subgéneros en carpetas.
-- [ ] **Paso 6:** Mi Música y exportación a rekordbox.
-- [ ] **Paso 7:** Ajustes mínimos y tema oscuro/claro.
-- [ ] **Paso 8:** Tests, `.exe` y GitHub Actions.
+- [x] **Paso 4:** Importar CSV (botón + drag & drop), evitar repetidos y reintento automático (incluye `HTTP 403`).
+- [x] **Paso 5:** Tags limpios ID3v2.3 (`Artist`, `Title`, `Genre`), carátula, nombre de archivo solo título y subcarpetas por género.
+- [ ] **Paso 6:** Mi Música, detección de duplicados (SHA-256, metadatos ±3s, huella acústica opcional) y exportación a rekordbox.
+- [ ] **Paso 7:** Ajustes mínimos (carpeta, calidad, hilos, chequeo `ffmpeg`/`deno`). *(Ya hechos: tema claro/oscuro persistente, paleta Champagne & Slate, icono y responsive.)*
+- [ ] **Paso 8:** `.exe` y GitHub Actions. *(Ya hechos: tests base `unittest`.)*
 
 ## Cómo probarlo
 
 ```powershell
 pip install -r requirements.txt
 python app.py
+```
+
+Para desarrollo con reinicio automático al guardar cambios:
+
+```powershell
+python dev.py
 ```
 
 *(Requiere tener `ffmpeg` instalado: `winget install Gyan.FFmpeg`.)*

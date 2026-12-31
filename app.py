@@ -195,8 +195,8 @@ class Api:
         """Devuelve el estado actual de la cola."""
         return self._snapshot()
 
-    def _add_queries(self, queries: list[str], *, source: str = "manual") -> dict:
-        """Agrega consultas evitando duplicados en la cola y canciones ya descargadas."""
+    def _add_entries(self, entries: list[dict], *, source: str = "manual") -> dict:
+        """Agrega entradas ``{query, genre}`` evitando duplicados y ya descargadas."""
         added = 0
         duplicates = 0
         already_downloaded = 0
@@ -211,8 +211,9 @@ class Api:
         seen_batch: set[str] = set()
         new_items: list[tuple[str, dict]] = []
 
-        for raw in queries:
-            query = (raw or "").strip()
+        for entry in entries:
+            query = str(entry.get("query") or "").strip()
+            genre = str(entry.get("genre") or "").strip()
             if not query:
                 continue
             key = clave_consulta(query)
@@ -234,6 +235,7 @@ class Api:
                     {
                         "id": item_id,
                         "query": query,
+                        "genre": genre,
                         "state": ItemState.PENDING,
                         "status": "En espera",
                         "progress": 0,
@@ -266,20 +268,36 @@ class Api:
             "already_downloaded": already_downloaded,
         }
 
-    def add_songs(self, raw_text: str) -> dict:
-        """Agrega una o varias canciones (una por línea) a la cola."""
+    def add_songs(self, raw_text: str, genre: str = "") -> dict:
+        """Agrega una o varias canciones (una por línea) a la cola con género opcional."""
         lines = [line.strip() for line in (raw_text or "").splitlines() if line.strip()]
         if not lines:
             return {"ok": False, "error": "Escribí o pegá al menos una canción."}
-        return self._add_queries(lines, source="manual")
+        clean_genre = str(genre or "").strip()
+        return self._add_entries([{"query": q, "genre": clean_genre} for q in lines], source="manual")
+
+    def set_item_genre(self, item_id: str, genre: str) -> dict:
+        """Actualiza el género de una canción pendiente o con error."""
+        clean_genre = str(genre or "").strip()[:60]
+        with self._lock:
+            item = self._items.get(item_id)
+            if not item:
+                return {"ok": False, "error": "Canción no encontrada."}
+            if item["state"] == ItemState.WORKING:
+                return {"ok": False, "error": "No se puede cambiar el género mientras se descarga."}
+            item["genre"] = clean_genre
+            copy_item = dict(item)
+        self._emit_event({"type": "item", "item": copy_item})
+        return {"ok": True, "genre": clean_genre}
 
     def _agregar_resultado_csv(self, parsed: dict) -> dict:
-        if not parsed["queries"]:
+        entries = parsed.get("entries") or [{"query": q, "genre": ""} for q in parsed.get("queries", [])]
+        if not entries:
             return {
                 "ok": False,
                 "error": f"No se encontraron canciones en {parsed['filename']}.",
             }
-        res = self._add_queries(parsed["queries"], source="csv")
+        res = self._add_entries(entries, source="csv")
         res.update(
             {
                 "filename": parsed["filename"],
@@ -364,6 +382,7 @@ class Api:
         self,
         item_id: str,
         query: str,
+        genre: str,
         official_only: bool,
         intento: int,
     ) -> ItemState | Exception:
@@ -400,6 +419,7 @@ class Api:
                 carpeta_destino=self.output_dir,
                 calidad_mp3="320",
                 solo_oficiales=official_only,
+                genero=genre,
                 on_progress=_on_progress,
                 on_source=_on_source,
                 cancel_event=self._cancel_event,
@@ -408,9 +428,14 @@ class Api:
                 check_duplicate=_check_duplicate,
                 on_metadata=meta_box.update,
             )
+            rel_name = str(meta_box.get("filename") or ruta.name)
+            try:
+                rel_name = ruta.relative_to(self.output_dir).as_posix()
+            except ValueError:
+                pass
             self.history.registrar(
                 query,
-                ruta.name,
+                rel_name,
                 url=str(meta_box.get("url") or ""),
                 title=str(meta_box.get("title") or ""),
                 channel=str(meta_box.get("channel") or source_channel),
@@ -438,6 +463,7 @@ class Api:
     def _download_one(self, item_id: str, official_only: bool) -> ItemState:
         with self._lock:
             query = self._items[item_id]["query"]
+            genre = str(self._items[item_id].get("genre") or "")
 
         if self._cancel_event.is_set():
             self._update_item(item_id, state=ItemState.CANCELLED, status="Cancelado", progress=0)
@@ -458,7 +484,7 @@ class Api:
                 self._update_item(item_id, state=ItemState.CANCELLED, status="Cancelado", progress=0)
                 return ItemState.CANCELLED
 
-            outcome = self._execute_attempt(item_id, query, official_only, intento)
+            outcome = self._execute_attempt(item_id, query, genre, official_only, intento)
             if isinstance(outcome, ItemState):
                 return outcome
 
