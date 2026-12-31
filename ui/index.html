@@ -1079,6 +1079,72 @@
 
       .bulk-genre-input { width: 100%; }
     }
+
+    /* Panel plegable de carpeta destino */
+    .folder-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-panel);
+      padding: 10px 12px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .folder-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .folder-label {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .folder-input {
+      flex: 1 1 240px;
+      min-width: 0;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border);
+      background: var(--input-bg);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      outline: none;
+    }
+
+    .folder-input:focus {
+      border-color: var(--signal);
+      box-shadow: 0 0 0 1px var(--signal);
+    }
+
+    .folder-status {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .folder-status[data-error="true"] { color: var(--error); }
+
+    .btn-folder-toggle[aria-expanded="true"] {
+      border-color: var(--signal);
+      color: var(--signal);
+    }
+
+    @media (max-width: 480px) {
+      .folder-row button { flex: 1 1 auto; }
+    }
   </style>
 </head>
 <body>
@@ -1131,6 +1197,12 @@
           </svg>
           IMPORTAR CSV
         </button>
+        <button id="btn-folder-panel" class="btn-surface btn-folder-toggle" type="button" aria-expanded="false" aria-controls="folder-panel" title="Configurar carpeta destino">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+          </svg>
+          DESTINO
+        </button>
         <button id="btn-theme" class="btn-theme" type="button" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema claro/oscuro">
           <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="4"/>
@@ -1142,6 +1214,21 @@
         </button>
       </div>
     </header>
+
+    <section id="folder-panel" class="folder-panel hidden" aria-label="Configurar carpeta destino">
+      <div class="folder-row">
+        <span class="folder-label">CARPETA</span>
+        <label class="sr-only" for="output-dir-input">Ruta de carpeta destino</label>
+        <input id="output-dir-input" class="folder-input" type="text" placeholder="Ej: D:\MusicaDJ">
+        <button id="btn-dir-choose" class="btn-surface" type="button">ELEGIR…</button>
+        <button id="btn-dir-save" class="btn-primary" type="button">GUARDAR</button>
+        <button id="btn-dir-reset" class="btn-muted" type="button">RESTABLECER</button>
+        <button id="btn-dir-open" class="btn-surface" type="button">ABRIR</button>
+      </div>
+      <p id="folder-status" class="folder-status" role="status" aria-live="polite">
+        Las descargas, el historial y Mi Música usan esta carpeta.
+      </p>
+    </section>
 
     <div id="view-queue" class="view-pane">
       <form id="add-form" class="deck" novalidate>
@@ -1602,6 +1689,10 @@
         const saved = await api.get_theme();
         if (saved === "light" || saved === "dark") applyTheme(saved);
       }
+      if (api.get_output_dir) {
+        const dir = await api.get_output_dir();
+        if (dir) outputDirInput.value = dir;
+      }
       if (api.get_state) {
         const snap = await api.get_state();
         if (snap) {
@@ -1779,6 +1870,84 @@
     const btnLibApplyGenre = document.getElementById("btn-lib-apply-genre");
     const btnLibDelete = document.getElementById("btn-lib-delete");
     const btnLibExport = document.getElementById("btn-lib-export");
+    const btnFolderPanel = document.getElementById("btn-folder-panel");
+    const folderPanel = document.getElementById("folder-panel");
+    const outputDirInput = document.getElementById("output-dir-input");
+    const btnDirChoose = document.getElementById("btn-dir-choose");
+    const btnDirSave = document.getElementById("btn-dir-save");
+    const btnDirReset = document.getElementById("btn-dir-reset");
+    const btnDirOpen = document.getElementById("btn-dir-open");
+    const folderStatus = document.getElementById("folder-status");
+
+    function setFolderMessage(msg, isError = false) {
+      folderStatus.textContent = msg;
+      folderStatus.dataset.error = String(isError);
+    }
+
+    function applyOutputDirChange(newDir, prefix = "Carpeta actualizada") {
+      if (newDir) outputDirInput.value = newDir;
+      setFolderMessage(`${prefix}: ${newDir}`);
+      libState.scannedOnce = false;
+      if (!viewLibrary.classList.contains("hidden")) {
+        scanLibrary(`Carpeta cambiada. Escaneando ${newDir}…`);
+      } else {
+        showNotice(`Carpeta destino: ${newDir}`);
+      }
+    }
+
+    btnFolderPanel.addEventListener("click", async () => {
+      const open = folderPanel.classList.toggle("hidden") === false;
+      btnFolderPanel.setAttribute("aria-expanded", String(open));
+      if (open) {
+        const api = getApi();
+        if (api && api.get_output_dir) {
+          const dir = await api.get_output_dir();
+          if (dir) outputDirInput.value = dir;
+        }
+        outputDirInput.focus();
+      }
+    });
+
+    btnDirChoose.addEventListener("click", async () => {
+      const api = getApi();
+      if (!api || !api.choose_output_dir) return;
+      btnDirChoose.disabled = true;
+      try {
+        const res = await api.choose_output_dir();
+        if (res && res.ok) applyOutputDirChange(res.output_dir);
+        else if (res && res.error) setFolderMessage(res.error, true);
+      } finally {
+        btnDirChoose.disabled = false;
+      }
+    });
+
+    btnDirSave.addEventListener("click", async () => {
+      const api = getApi();
+      if (!api || !api.set_output_dir) return;
+      const res = await api.set_output_dir(outputDirInput.value.trim());
+      if (res && res.ok) applyOutputDirChange(res.output_dir);
+      else if (res && res.error) setFolderMessage(res.error, true);
+    });
+
+    outputDirInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        btnDirSave.click();
+      }
+    });
+
+    btnDirReset.addEventListener("click", async () => {
+      const api = getApi();
+      if (!api || !api.reset_output_dir) return;
+      const res = await api.reset_output_dir();
+      if (res && res.ok) applyOutputDirChange(res.output_dir, "Carpeta restablecida");
+      else if (res && res.error) setFolderMessage(res.error, true);
+    });
+
+    btnDirOpen.addEventListener("click", async () => {
+      const api = getApi();
+      if (api) await api.open_folder();
+    });
 
     const libState = {
       tracks: [],

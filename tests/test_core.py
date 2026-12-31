@@ -405,6 +405,45 @@ class TestQueueApi(unittest.TestCase):
         self.assertEqual(sx, 100 + (1280 - sw) // 2)
         self.assertEqual(sy, 50 + (720 - sh) // 2)
 
+    def test_output_dir_persists_rebinds_history_and_blocks_invalid_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            default_dir = base / "descargas"
+            custom_dir = base / "mi_musica_dj"
+            prefs_file = base / ".prefs.json"
+
+            api = app.Api(default_dir, prefs_path=prefs_file)
+            self.assertEqual(api.get_output_dir(), str(default_dir))
+
+            # Ruta vacía o apuntando a un archivo existente -> error controlado
+            self.assertFalse(api.set_output_dir("   ")["ok"])
+            archivo = base / "no_es_carpeta.txt"
+            archivo.write_text("x", encoding="utf-8")
+            self.assertFalse(api.set_output_dir(str(archivo))["ok"])
+
+            # Ruta válida -> crea carpeta, re-enlaza historial y persiste en prefs_file
+            res = api.set_output_dir(str(custom_dir))
+            self.assertTrue(res["ok"])
+            self.assertTrue(custom_dir.is_dir())
+            self.assertEqual(api.get_output_dir(), str(custom_dir.resolve()))
+            self.assertEqual(api.history.output_dir.resolve(), custom_dir.resolve())
+
+            # Nueva instancia leyendo prefs_file carga la carpeta guardada
+            saved = app.cargar_output_dir_preferida(prefs_file, default_dir)
+            self.assertEqual(saved.resolve(), custom_dir.resolve())
+
+            # Bloqueo mientras hay descargas activas
+            with api._lock:
+                api._running = True
+            self.assertFalse(api.set_output_dir(str(default_dir))["ok"])
+            with api._lock:
+                api._running = False
+
+            # Restablecer a default
+            res_reset = api.reset_output_dir()
+            self.assertTrue(res_reset["ok"])
+            self.assertEqual(Path(api.get_output_dir()).resolve(), default_dir.resolve())
+
 
 if __name__ == "__main__":
     unittest.main()

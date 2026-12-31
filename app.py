@@ -43,8 +43,30 @@ MAX_CSV_BYTES = 10 * 1024 * 1024
 _VALID_THEMES = frozenset({"light", "dark", ""})
 _THEME_BG = {"light": "#dfd8cb", "dark": "#141311"}
 PREFS_FILENAME = ".prefs.json"
+APP_PREFS_FILE = BASE_DIR / PREFS_FILENAME
 WINDOW_MIN_SIZE = (340, 420)
 WINDOW_FALLBACK_SIZE = (1280, 820)
+
+
+def _leer_prefs_archivo(prefs_path: Path) -> dict:
+    if not prefs_path.is_file():
+        return {}
+    try:
+        data = json.loads(prefs_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def cargar_output_dir_preferida(prefs_path: Path, fallback: Path) -> Path:
+    """Devuelve la carpeta destino guardada si es válida, o ``fallback``."""
+    raw = str(_leer_prefs_archivo(prefs_path).get("output_dir") or "").strip()
+    if not raw:
+        return fallback
+    candidato = Path(raw).expanduser()
+    if candidato.exists() and not candidato.is_dir():
+        return fallback
+    return candidato
 
 
 def calcular_geometria_inicial(
@@ -116,18 +138,21 @@ class Api:
         self,
         output_dir: Path = DEFAULT_OUTPUT_DIR,
         *,
+        prefs_path: Path | None = None,
+        default_output_dir: Path | None = None,
         max_hilos_red: int = MAX_HILOS_RED,
         max_hilos_ffmpeg: int = MAX_HILOS_FFMPEG,
         max_reintentos: int = MAX_REINTENTOS,
         retry_delays: tuple[float, ...] = RETRY_DELAYS,
     ) -> None:
         self.output_dir = Path(output_dir)
+        self._default_output_dir = Path(default_output_dir) if default_output_dir is not None else self.output_dir
         self.max_hilos_red = max(1, max_hilos_red)
         self.max_hilos_ffmpeg = max(1, max_hilos_ffmpeg)
         self.max_reintentos = max(0, max_reintentos)
         self.retry_delays = retry_delays or (1.0,)
         self.history = HistorialDescargas(self.output_dir)
-        self._prefs_path = self.output_dir / PREFS_FILENAME
+        self._prefs_path = Path(prefs_path) if prefs_path is not None else self.output_dir / PREFS_FILENAME
         self._window: webview.Window | None = None
         self._lock = threading.Lock()
         self._js_lock = threading.Lock()
@@ -653,19 +678,64 @@ class Api:
             return {"ok": False, "error": str(exc)}
 
     def _read_prefs(self) -> dict:
-        if not self._prefs_path.is_file():
-            return {}
-        try:
-            data = json.loads(self._prefs_path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        return _leer_prefs_archivo(self._prefs_path)
 
     def _write_prefs(self, prefs: dict) -> None:
         self._prefs_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._prefs_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(prefs, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self._prefs_path)
+
+    def get_output_dir(self) -> str:
+        """Devuelve la carpeta destino actual de las descargas."""
+        return str(self.output_dir)
+
+    def set_output_dir(self, path_str: str) -> dict:
+        """Valida, crea y persiste una nueva carpeta destino para descargas y biblioteca."""
+        with self._lock:
+            if self._running:
+                return {"ok": False, "error": "Esperá a que terminen las descargas o cancelalas antes de cambiar la carpeta."}
+        raw = str(path_str or "").strip()
+        if not raw:
+            return {"ok": False, "error": "Indicá una ruta de carpeta válida."}
+        target = Path(raw).expanduser()
+        if target.exists() and not target.is_dir():
+            return {"ok": False, "error": "La ruta indicada es un archivo, no una carpeta."}
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            resolved = target.resolve()
+        except OSError as exc:
+            return {"ok": False, "error": f"No se pudo usar esa carpeta: {exc}"}
+
+        with self._file_lock:
+            self.output_dir = resolved
+            self.history = HistorialDescargas(self.output_dir)
+            prefs = self._read_prefs()
+            prefs["output_dir"] = str(self.output_dir)
+            self._write_prefs(prefs)
+        return {"ok": True, "output_dir": str(self.output_dir)}
+
+    def choose_output_dir(self) -> dict:
+        """Abre el selector nativo de Windows para elegir la carpeta destino."""
+        if self._window is None:
+            return {"ok": False, "error": "La ventana no está disponible para elegir carpetas."}
+        dialog_type = (
+            webview.FileDialog.FOLDER
+            if hasattr(webview, "FileDialog")
+            else webview.FOLDER_DIALOG
+        )
+        selection = self._window.create_file_dialog(
+            dialog_type,
+            directory=str(self.output_dir),
+        )
+        if not selection:
+            return {"ok": False, "cancelled": True}
+        chosen = selection[0] if isinstance(selection, (list, tuple)) else str(selection)
+        return self.set_output_dir(chosen)
+
+    def reset_output_dir(self) -> dict:
+        """Restablece la carpeta destino a la carpeta por defecto (``descargas/``)."""
+        return self.set_output_dir(str(self._default_output_dir))
 
     def get_theme(self) -> str:
         """Devuelve el tema guardado: ``'light'``, ``'dark'`` o ``''`` (según el sistema)."""
@@ -685,7 +755,12 @@ class Api:
 
 
 def main() -> int:
-    api = Api(DEFAULT_OUTPUT_DIR)
+    initial_output = cargar_output_dir_preferida(APP_PREFS_FILE, DEFAULT_OUTPUT_DIR)
+    api = Api(
+        initial_output,
+        prefs_path=APP_PREFS_FILE,
+        default_output_dir=DEFAULT_OUTPUT_DIR,
+    )
     initial_bg = _THEME_BG.get(api.get_theme(), "#141311")
     width, height, x, y = _geometria_pantalla_principal()
     window = webview.create_window(
