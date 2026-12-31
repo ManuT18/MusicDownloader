@@ -38,7 +38,7 @@ MAX_REINTENTOS = 2
 RETRY_DELAYS = (2.0, 5.0)
 MAX_CSV_BYTES = 10 * 1024 * 1024
 _VALID_THEMES = frozenset({"light", "dark", ""})
-_THEME_BG = {"light": "#e5e7ec", "dark": "#101216"}
+_THEME_BG = {"light": "#dfd8cb", "dark": "#141311"}
 PREFS_FILENAME = ".prefs.json"
 WINDOW_MIN_SIZE = (340, 420)
 WINDOW_FALLBACK_SIZE = (1280, 820)
@@ -611,7 +611,7 @@ class Api:
 
 def main() -> int:
     api = Api(DEFAULT_OUTPUT_DIR)
-    initial_bg = _THEME_BG.get(api.get_theme(), "#101216")
+    initial_bg = _THEME_BG.get(api.get_theme(), "#141311")
     width, height, x, y = _geometria_pantalla_principal()
     window = webview.create_window(
         title="MusicDownloader",
