@@ -818,6 +818,267 @@
       .queue-panel { min-height: 80px; }
       .empty-state { min-height: 80px; padding: 12px; }
     }
+
+    /* =====================================================================
+       Tabs & View Panes (COLA / MI MÚSICA)
+       ===================================================================== */
+    .view-pane {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(12px, 1.8vw, 18px);
+      flex: 1 1 auto;
+      min-height: 0;
+      min-width: 0;
+    }
+
+    .view-tabs {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+      overflow: hidden;
+      background: var(--panel);
+      flex-shrink: 0;
+    }
+
+    .tab-btn {
+      border: none;
+      border-radius: 0;
+      padding: 6px 12px;
+      background: transparent;
+      color: var(--muted);
+    }
+
+    .tab-btn + .tab-btn {
+      border-left: 1px solid var(--border);
+    }
+
+    .tab-btn:hover:not(:disabled) {
+      color: var(--text);
+      background: var(--hover);
+    }
+
+    .tab-btn[aria-selected="true"] {
+      background: var(--signal);
+      color: var(--cta-text);
+    }
+
+    .lib-toolbar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-panel);
+      padding: 10px 12px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .lib-filters {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 320px;
+      min-width: 0;
+    }
+
+    .pill-group {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-control);
+      overflow: hidden;
+      background: var(--panel);
+    }
+
+    .filter-pill {
+      border: none;
+      border-radius: 0;
+      padding: 6px 10px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.72rem;
+    }
+
+    .filter-pill + .filter-pill {
+      border-left: 1px solid var(--border);
+    }
+
+    .filter-pill[aria-pressed="true"] {
+      background: var(--hover);
+      color: var(--text);
+    }
+
+    .lib-select,
+    .lib-search {
+      height: 31px;
+      padding: 0 9px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border);
+      background: var(--input-bg);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      outline: none;
+    }
+
+    .lib-search {
+      flex: 1 1 160px;
+      min-width: 120px;
+    }
+
+    .lib-select:focus,
+    .lib-search:focus {
+      border-color: var(--signal);
+      box-shadow: 0 0 0 1px var(--signal);
+    }
+
+    .lib-tools-right {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .lib-head,
+    .lib-row {
+      display: grid;
+      grid-template-columns: 32px 1fr 140px 168px 140px;
+      gap: 12px;
+      align-items: center;
+      padding: 10px 16px;
+    }
+
+    .lib-head {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .lib-row {
+      border-bottom: 1px solid var(--border);
+      transition: background-color 0.12s ease;
+    }
+
+    .lib-row:last-child { border-bottom: none; }
+    .lib-row:hover { background: var(--hover); }
+    .lib-row.is-selected { background: color-mix(in srgb, var(--signal) 9%, var(--surface)); }
+
+    .lib-check {
+      width: 15px;
+      height: 15px;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .lib-genre-tag {
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      color: var(--text);
+      border: 1px solid var(--border);
+      background: var(--panel);
+      border-radius: var(--radius-control);
+      padding: 3px 8px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      width: fit-content;
+      max-width: 100%;
+    }
+
+    .lib-genre-tag--empty {
+      color: var(--muted);
+      border-style: dashed;
+    }
+
+    .lib-info {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.72rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .lib-badge {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--gold);
+      width: fit-content;
+      white-space: nowrap;
+    }
+
+    .lib-badge--corrupt {
+      color: var(--error);
+      border-color: color-mix(in srgb, var(--error) 50%, transparent);
+    }
+
+    .lib-badge--dup {
+      color: var(--warning);
+      border-color: color-mix(in srgb, var(--warning) 50%, transparent);
+    }
+
+    .bulk-genre-input {
+      width: 140px;
+      height: 34px;
+      padding: 0 9px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border);
+      background: var(--input-bg);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      outline: none;
+    }
+
+    .bulk-genre-input:focus {
+      border-color: var(--signal);
+      box-shadow: 0 0 0 1px var(--signal);
+    }
+
+    @media (max-width: 820px) {
+      .lib-head,
+      .lib-row {
+        grid-template-columns: 28px 1fr 120px 136px 120px;
+        gap: 8px;
+        padding: 9px 12px;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .lib-head { display: none; }
+
+      .lib-row {
+        grid-template-columns: 24px 1fr auto;
+        grid-template-areas:
+          "chk track badge"
+          "chk genre genre"
+          "chk info info";
+        gap: 5px 8px;
+        padding: 10px 12px;
+      }
+
+      .lib-chk-cell { grid-area: chk; }
+      .lib-track-cell { grid-area: track; min-width: 0; }
+      .lib-badge-cell { grid-area: badge; }
+      .lib-genre-cell { grid-area: genre; }
+      .lib-info-cell { grid-area: info; }
+
+      .bulk-genre-input { width: 100%; }
+    }
   </style>
 </head>
 <body>
@@ -855,6 +1116,10 @@
       </div>
 
       <div class="topbar-actions">
+        <div class="view-tabs" role="tablist" aria-label="Vista de la aplicación">
+          <button id="tab-queue" class="tab-btn" type="button" role="tab" aria-selected="true">COLA</button>
+          <button id="tab-library" class="tab-btn" type="button" role="tab" aria-selected="false">MI MÚSICA</button>
+        </div>
         <span id="chip-total" class="chip-stat">COLA 00</span>
         <span id="chip-done" class="chip-stat chip-stat--gold">OK 00</span>
         <button id="btn-csv" class="btn-surface" type="button" title="Importar playlist desde un archivo CSV">
@@ -878,87 +1143,147 @@
       </div>
     </header>
 
-    <form id="add-form" class="deck" novalidate>
-      <div class="deck-row">
-        <label class="sr-only" for="songs-input">Canciones o URLs (una por línea)</label>
-        <textarea
-          id="songs-input"
-          class="songs-input"
-          placeholder="Pegá canciones, link de playlist (YouTube / YT Music / Spotify / Deezer) o soltá un .csv…"
-          autofocus
-        ></textarea>
-        <label class="sr-only" for="genre-input">Género opcional</label>
-        <input
-          id="genre-input"
-          class="genre-input"
-          type="text"
-          list="genre-list"
-          maxlength="60"
-          placeholder="GÉNERO"
-          title="Crea subcarpeta en descargas/ y guarda el tag Genre (ID3v2.3)"
-        >
-        <button id="btn-add" class="btn-add" type="submit">+ AGREGAR</button>
-      </div>
-      <div class="deck-meta">
-        <label class="option-row" for="official-only">
-          <input id="official-only" type="checkbox" checked>
-          <span>Solo versiones oficiales (sin en vivo, covers ni lyrics)</span>
-        </label>
-        <span class="hint-key">CTRL+ENTER</span>
-      </div>
-    </form>
-
-    <datalist id="genre-list">
-      <option value="Techno"></option>
-      <option value="Tech House"></option>
-      <option value="House"></option>
-      <option value="Melodic Techno"></option>
-      <option value="Electronic"></option>
-      <option value="Reggaeton"></option>
-      <option value="Cachengue"></option>
-      <option value="Cumbia"></option>
-      <option value="Pop"></option>
-      <option value="Rock"></option>
-      <option value="Hip Hop"></option>
-      <option value="R&amp;B"></option>
-    </datalist>
-
-    <section class="queue-panel" aria-label="Cola de descargas">
-      <div class="queue-head">
-        <span>#</span>
-        <span>TRACK</span>
-        <span>GÉNERO</span>
-        <span>PROGRESO</span>
-        <span aria-hidden="true"></span>
-      </div>
-      <div class="queue-scroll">
-        <div id="empty-state" class="empty-state">
-          <p>Cola vacía.<br>Pegá canciones arriba, apretá <strong>+ AGREGAR</strong> o soltá un <strong>.csv</strong>.</p>
+    <div id="view-queue" class="view-pane">
+      <form id="add-form" class="deck" novalidate>
+        <div class="deck-row">
+          <label class="sr-only" for="songs-input">Canciones o URLs (una por línea)</label>
+          <textarea
+            id="songs-input"
+            class="songs-input"
+            placeholder="Pegá canciones, link de playlist (YouTube / YT Music / Spotify / Deezer) o soltá un .csv…"
+            autofocus
+          ></textarea>
+          <label class="sr-only" for="genre-input">Género opcional</label>
+          <input
+            id="genre-input"
+            class="genre-input"
+            type="text"
+            list="genre-list"
+            maxlength="60"
+            placeholder="GÉNERO"
+            title="Crea subcarpeta en descargas/ y guarda el tag Genre (ID3v2.3)"
+          >
+          <button id="btn-add" class="btn-add" type="submit">+ AGREGAR</button>
         </div>
-        <div id="queue-list" class="hidden"></div>
-      </div>
-    </section>
-
-    <footer class="dock">
-      <div class="dock-status">
-        <div class="dock-counters">
-          <span id="cnt-total">00 TEMAS</span>
-          <span id="cnt-act" class="cnt-act hidden">00 ACT</span>
-          <span id="cnt-ok" class="cnt-ok hidden">00 OK</span>
-          <span id="cnt-skip" class="cnt-skip hidden">00 SKIP</span>
-          <span id="cnt-err" class="cnt-err hidden">00 ERR</span>
+        <div class="deck-meta">
+          <label class="option-row" for="official-only">
+            <input id="official-only" type="checkbox" checked>
+            <span>Solo versiones oficiales (sin en vivo, covers ni lyrics)</span>
+          </label>
+          <span class="hint-key">CTRL+ENTER</span>
         </div>
-        <p id="summary" class="summary" role="status" aria-live="polite">
-          Listo para agregar canciones o importar un CSV.
-        </p>
+      </form>
+
+      <datalist id="genre-list">
+        <option value="Techno"></option>
+        <option value="Tech House"></option>
+        <option value="House"></option>
+        <option value="Melodic Techno"></option>
+        <option value="Electronic"></option>
+        <option value="Reggaeton"></option>
+        <option value="Cachengue"></option>
+        <option value="Cumbia"></option>
+        <option value="Pop"></option>
+        <option value="Rock"></option>
+        <option value="Hip Hop"></option>
+        <option value="R&amp;B"></option>
+      </datalist>
+
+      <section class="queue-panel" aria-label="Cola de descargas">
+        <div class="queue-head">
+          <span>#</span>
+          <span>TRACK</span>
+          <span>GÉNERO</span>
+          <span>PROGRESO</span>
+          <span aria-hidden="true"></span>
+        </div>
+        <div class="queue-scroll">
+          <div id="empty-state" class="empty-state">
+            <p>Cola vacía.<br>Pegá canciones arriba, apretá <strong>+ AGREGAR</strong> o soltá un <strong>.csv</strong>.</p>
+          </div>
+          <div id="queue-list" class="hidden"></div>
+        </div>
+      </section>
+
+      <footer class="dock">
+        <div class="dock-status">
+          <div class="dock-counters">
+            <span id="cnt-total">00 TEMAS</span>
+            <span id="cnt-act" class="cnt-act hidden">00 ACT</span>
+            <span id="cnt-ok" class="cnt-ok hidden">00 OK</span>
+            <span id="cnt-skip" class="cnt-skip hidden">00 SKIP</span>
+            <span id="cnt-err" class="cnt-err hidden">00 ERR</span>
+          </div>
+          <p id="summary" class="summary" role="status" aria-live="polite">
+            Listo para agregar canciones o importar un CSV.
+          </p>
+        </div>
+        <div class="dock-actions">
+          <button id="btn-clear" class="btn-muted hidden" type="button">LIMPIAR</button>
+          <button id="btn-cancel" class="btn-danger hidden" type="button">■ CANCELAR</button>
+          <button id="btn-folder" class="btn-surface" type="button">ABRIR CARPETA</button>
+          <button id="btn-start" class="btn-primary" type="button" disabled>▶ DESCARGAR</button>
+        </div>
+      </footer>
+    </div>
+
+    <div id="view-library" class="view-pane hidden">
+      <div class="lib-toolbar">
+        <div class="lib-filters">
+          <div class="pill-group" role="group" aria-label="Filtrar biblioteca">
+            <button type="button" class="filter-pill" data-lib-filter="all" aria-pressed="true">TODAS</button>
+            <button type="button" class="filter-pill" data-lib-filter="corrupt" aria-pressed="false">CORRUPTAS</button>
+            <button type="button" class="filter-pill" data-lib-filter="duplicates" aria-pressed="false">DUPLICADAS</button>
+          </div>
+          <label class="sr-only" for="lib-genre-filter">Filtrar por género</label>
+          <select id="lib-genre-filter" class="lib-select">
+            <option value="">Todos los géneros</option>
+          </select>
+          <label class="sr-only" for="lib-search">Buscar pista</label>
+          <input id="lib-search" class="lib-search" type="search" placeholder="Buscar artista o título…">
+        </div>
+        <div class="lib-tools-right">
+          <button id="btn-lib-scan" class="btn-surface" type="button">↻ ESCANEAR</button>
+        </div>
       </div>
-      <div class="dock-actions">
-        <button id="btn-clear" class="btn-muted hidden" type="button">LIMPIAR</button>
-        <button id="btn-cancel" class="btn-danger hidden" type="button">■ CANCELAR</button>
-        <button id="btn-folder" class="btn-surface" type="button">ABRIR CARPETA</button>
-        <button id="btn-start" class="btn-primary" type="button" disabled>▶ DESCARGAR</button>
-      </div>
-    </footer>
+
+      <section class="queue-panel" aria-label="Biblioteca local">
+        <div class="lib-head">
+          <input id="lib-select-all" class="lib-check" type="checkbox" aria-label="Seleccionar todas las visibles">
+          <span>TRACK</span>
+          <span>GÉNERO</span>
+          <span>INFO</span>
+          <span>ESTADO</span>
+        </div>
+        <div class="queue-scroll">
+          <div id="lib-empty" class="empty-state">
+            <p>Sin canciones escaneadas.<br>Tocá <strong>↻ ESCANEAR</strong> para revisar tu carpeta <code>descargas/</code>.</p>
+          </div>
+          <div id="lib-list" class="hidden"></div>
+        </div>
+      </section>
+
+      <footer class="dock">
+        <div class="dock-status">
+          <div class="dock-counters">
+            <span id="lib-cnt-total">00 TRACKS</span>
+            <span id="lib-cnt-corrupt" class="cnt-err hidden">00 CORRUPTAS</span>
+            <span id="lib-cnt-dup" class="cnt-ok hidden">00 DUP</span>
+            <span id="lib-cnt-sel" class="cnt-act hidden">00 SEL</span>
+          </div>
+          <p id="lib-summary" class="summary" role="status" aria-live="polite">
+            Listo para escanear tu carpeta de descargas.
+          </p>
+        </div>
+        <div class="dock-actions">
+          <label class="sr-only" for="lib-bulk-genre">Nuevo género para seleccionadas</label>
+          <input id="lib-bulk-genre" class="bulk-genre-input" type="text" list="genre-list" maxlength="60" placeholder="GÉNERO NUEVO">
+          <button id="btn-lib-apply-genre" class="btn-surface" type="button" disabled>APLICAR GÉNERO</button>
+          <button id="btn-lib-delete" class="btn-danger" type="button" disabled>ELIMINAR</button>
+          <button id="btn-lib-export" class="btn-primary" type="button">EXPORTAR REKORDBOX</button>
+        </div>
+      </footer>
+    </div>
   </main>
 
   <script>
@@ -1422,11 +1747,349 @@
       }
       try {
         const buffer = await csvFile.arrayBuffer();
+        switchTab("queue");
         const res = await api.import_csv_bytes(csvFile.name, arrayBufferToBase64(buffer));
         if (res && res.ok) showNotice(formatAddSummary(res));
         else if (res && res.error) showNotice(res.error);
       } catch (_) {
         showNotice(`No se pudo leer ${csvFile.name}.`);
+      }
+    });
+
+    // =====================================================================
+    // Tabs + Mi Música + Exportación rekordbox
+    // =====================================================================
+    const tabQueue = document.getElementById("tab-queue");
+    const tabLibrary = document.getElementById("tab-library");
+    const viewQueue = document.getElementById("view-queue");
+    const viewLibrary = document.getElementById("view-library");
+    const libFilterButtons = document.querySelectorAll("[data-lib-filter]");
+    const libGenreFilter = document.getElementById("lib-genre-filter");
+    const libSearch = document.getElementById("lib-search");
+    const btnLibScan = document.getElementById("btn-lib-scan");
+    const libSelectAll = document.getElementById("lib-select-all");
+    const libEmpty = document.getElementById("lib-empty");
+    const libList = document.getElementById("lib-list");
+    const libCntTotal = document.getElementById("lib-cnt-total");
+    const libCntCorrupt = document.getElementById("lib-cnt-corrupt");
+    const libCntDup = document.getElementById("lib-cnt-dup");
+    const libCntSel = document.getElementById("lib-cnt-sel");
+    const libSummary = document.getElementById("lib-summary");
+    const libBulkGenre = document.getElementById("lib-bulk-genre");
+    const btnLibApplyGenre = document.getElementById("btn-lib-apply-genre");
+    const btnLibDelete = document.getElementById("btn-lib-delete");
+    const btnLibExport = document.getElementById("btn-lib-export");
+
+    const libState = {
+      tracks: [],
+      genres: [],
+      stats: { total: 0, corrupt: 0, duplicate_files: 0, duplicate_groups: 0 },
+      filter: "all",
+      genreFilter: "",
+      search: "",
+      selected: new Set(),
+      scannedOnce: false,
+      confirmDeleteTimer: null,
+      confirmingDelete: false,
+    };
+
+    function formatDuration(sec) {
+      const total = Math.max(0, Math.round(Number(sec) || 0));
+      const m = Math.floor(total / 60);
+      const s = total % 60;
+      return `${pad2(m)}:${pad2(s)}`;
+    }
+
+    function formatSize(bytes) {
+      const mb = (Number(bytes) || 0) / (1024 * 1024);
+      if (mb >= 1) return `${mb.toFixed(1)} MB`;
+      return `${Math.round((Number(bytes) || 0) / 1024)} KB`;
+    }
+
+    function resetDeleteConfirm() {
+      libState.confirmingDelete = false;
+      if (libState.confirmDeleteTimer) {
+        clearTimeout(libState.confirmDeleteTimer);
+        libState.confirmDeleteTimer = null;
+      }
+      const n = libState.selected.size;
+      btnLibDelete.textContent = n > 0 ? `ELIMINAR (${n})` : "ELIMINAR";
+    }
+
+    function switchTab(name) {
+      const isLib = name === "library";
+      tabQueue.setAttribute("aria-selected", String(!isLib));
+      tabLibrary.setAttribute("aria-selected", String(isLib));
+      viewQueue.classList.toggle("hidden", isLib);
+      viewLibrary.classList.toggle("hidden", !isLib);
+      chipTotal.classList.toggle("hidden", isLib);
+      chipDone.classList.toggle("hidden", isLib);
+      btnCsv.classList.toggle("hidden", isLib);
+      if (isLib && !libState.scannedOnce) {
+        scanLibrary();
+      }
+    }
+
+    function getVisibleLibraryTracks() {
+      const term = libState.search.trim().toLowerCase();
+      return libState.tracks.filter((t) => {
+        if (libState.filter === "corrupt" && !t.corrupt) return false;
+        if (libState.filter === "duplicates" && !t.duplicate_group) return false;
+        if (libState.genreFilter === "__none__" && t.genre) return false;
+        if (libState.genreFilter && libState.genreFilter !== "__none__" && t.genre !== libState.genreFilter) return false;
+        if (term) {
+          const hay = `${t.artist || ""} ${t.title || ""} ${t.path || ""}`.toLowerCase();
+          if (!hay.includes(term)) return false;
+        }
+        return true;
+      });
+    }
+
+    function updateLibGenreOptions() {
+      const prev = libState.genreFilter;
+      libGenreFilter.innerHTML = "";
+      const allOpt = document.createElement("option");
+      allOpt.value = "";
+      allOpt.textContent = "Todos los géneros";
+      const noneOpt = document.createElement("option");
+      noneOpt.value = "__none__";
+      noneOpt.textContent = "Sin género";
+      libGenreFilter.append(allOpt, noneOpt);
+      for (const g of libState.genres) {
+        const opt = document.createElement("option");
+        opt.value = g;
+        opt.textContent = g;
+        libGenreFilter.append(opt);
+      }
+      if (prev === "__none__" || libState.genres.includes(prev)) {
+        libGenreFilter.value = prev;
+      } else {
+        libState.genreFilter = "";
+        libGenreFilter.value = "";
+      }
+    }
+
+    function updateLibControls(visible) {
+      const s = libState.stats;
+      libCntTotal.textContent = `${pad2(s.total || 0)} TRACKS`;
+      setCounter(libCntCorrupt, s.corrupt || 0, "CORRUPTAS");
+      setCounter(libCntDup, s.duplicate_files || 0, "DUP");
+      setCounter(libCntSel, libState.selected.size, "SEL");
+
+      const hasSel = libState.selected.size > 0;
+      btnLibApplyGenre.disabled = !hasSel;
+      btnLibDelete.disabled = !hasSel;
+      if (!libState.confirmingDelete) {
+        btnLibDelete.textContent = hasSel ? `ELIMINAR (${libState.selected.size})` : "ELIMINAR";
+      }
+      const allVisibleSelected = visible.length > 0 && visible.every((t) => libState.selected.has(t.path));
+      libSelectAll.checked = allVisibleSelected;
+      libSelectAll.indeterminate = !allVisibleSelected && visible.some((t) => libState.selected.has(t.path));
+    }
+
+    function renderLibrary() {
+      const visible = getVisibleLibraryTracks();
+      const hasTracks = visible.length > 0;
+      libEmpty.classList.toggle("hidden", hasTracks);
+      libList.classList.toggle("hidden", !hasTracks);
+      if (!hasTracks) {
+        const msg = libState.tracks.length === 0
+          ? "No se encontraron archivos .mp3 en descargas/."
+          : "Ninguna pista coincide con el filtro actual.";
+        libEmpty.innerHTML = `<p>${msg}</p>`;
+      }
+
+      libList.innerHTML = "";
+      for (const t of visible) {
+        const row = document.createElement("div");
+        const isSel = libState.selected.has(t.path);
+        row.className = isSel ? "lib-row is-selected" : "lib-row";
+        row.dataset.path = t.path;
+
+        const chkCell = document.createElement("div");
+        chkCell.className = "lib-chk-cell";
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.className = "lib-check";
+        chk.checked = isSel;
+        chk.setAttribute("aria-label", `Seleccionar ${t.title}`);
+        chk.addEventListener("change", () => {
+          resetDeleteConfirm();
+          if (chk.checked) libState.selected.add(t.path);
+          else libState.selected.delete(t.path);
+          row.classList.toggle("is-selected", chk.checked);
+          updateLibControls(visible);
+        });
+        chkCell.append(chk);
+
+        const trackCell = document.createElement("div");
+        trackCell.className = "lib-track-cell";
+        const title = document.createElement("div");
+        title.className = "row-title";
+        title.textContent = t.title || t.filename;
+        title.title = t.path;
+        const sub = document.createElement("div");
+        sub.className = "row-sub";
+        sub.textContent = [t.artist || "Artista desconocido", t.folder || "raíz"].join(" · ");
+        trackCell.append(title, sub);
+
+        const genreCell = document.createElement("div");
+        genreCell.className = "lib-genre-cell";
+        const genreTag = document.createElement("span");
+        genreTag.className = t.genre ? "lib-genre-tag" : "lib-genre-tag lib-genre-tag--empty";
+        genreTag.textContent = t.genre || "Sin género";
+        genreCell.append(genreTag);
+
+        const infoCell = document.createElement("div");
+        infoCell.className = "lib-info-cell lib-info";
+        infoCell.textContent = `${formatDuration(t.duration)} · ${t.bitrate || 0}k · ${formatSize(t.size_bytes)}`;
+
+        const badgeCell = document.createElement("div");
+        badgeCell.className = "lib-badge-cell";
+        const badge = document.createElement("span");
+        if (t.corrupt) {
+          badge.className = "lib-badge lib-badge--corrupt";
+          badge.textContent = "CORRUPTA";
+          badge.title = t.corrupt_reason || "Archivo corrupto";
+        } else if (t.duplicate_group) {
+          badge.className = "lib-badge lib-badge--dup";
+          badge.textContent = t.duplicate_reason === "sha256" ? "DUP · SHA-256" : "DUP · META";
+          badge.title = `Grupo ${t.duplicate_group}`;
+        } else {
+          badge.className = "lib-badge";
+          badge.textContent = t.has_cover ? "OK · COVER" : "OK";
+        }
+        badgeCell.append(badge);
+
+        row.append(chkCell, trackCell, genreCell, infoCell, badgeCell);
+        libList.append(row);
+      }
+
+      updateLibControls(visible);
+    }
+
+    async function scanLibrary(noticeAfter) {
+      const api = getApi();
+      if (!api || !api.scan_library) {
+        libSummary.textContent = "La app de escritorio no está conectada.";
+        return;
+      }
+      btnLibScan.disabled = true;
+      libSummary.textContent = "Escaneando carpeta de descargas…";
+      try {
+        const res = await api.scan_library();
+        if (!res || !res.ok) {
+          libSummary.textContent = (res && res.error) || "No se pudo escanear la biblioteca.";
+          return;
+        }
+        libState.scannedOnce = true;
+        libState.tracks = res.tracks || [];
+        libState.genres = res.genres || [];
+        libState.stats = res.stats || { total: 0, corrupt: 0, duplicate_files: 0, duplicate_groups: 0 };
+        const alive = new Set(libState.tracks.map((t) => t.path));
+        for (const p of Array.from(libState.selected)) {
+          if (!alive.has(p)) libState.selected.delete(p);
+        }
+        resetDeleteConfirm();
+        updateLibGenreOptions();
+        renderLibrary();
+        libSummary.textContent = noticeAfter || `Escaneo listo: ${libState.stats.total} pistas (${libState.stats.corrupt} corruptas, ${libState.stats.duplicate_groups} grupos duplicados).`;
+      } finally {
+        btnLibScan.disabled = false;
+      }
+    }
+
+    tabQueue.addEventListener("click", () => switchTab("queue"));
+    tabLibrary.addEventListener("click", () => switchTab("library"));
+    btnLibScan.addEventListener("click", () => scanLibrary());
+
+    libFilterButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        libState.filter = btn.dataset.libFilter;
+        libFilterButtons.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        resetDeleteConfirm();
+        renderLibrary();
+      });
+    });
+
+    libGenreFilter.addEventListener("change", () => {
+      libState.genreFilter = libGenreFilter.value;
+      resetDeleteConfirm();
+      renderLibrary();
+    });
+
+    libSearch.addEventListener("input", () => {
+      libState.search = libSearch.value;
+      renderLibrary();
+    });
+
+    libSelectAll.addEventListener("change", () => {
+      resetDeleteConfirm();
+      const visible = getVisibleLibraryTracks();
+      if (libSelectAll.checked) {
+        visible.forEach((t) => libState.selected.add(t.path));
+      } else {
+        visible.forEach((t) => libState.selected.delete(t.path));
+      }
+      renderLibrary();
+    });
+
+    btnLibApplyGenre.addEventListener("click", async () => {
+      const api = getApi();
+      const paths = Array.from(libState.selected);
+      if (!api || !paths.length) return;
+      const genre = libBulkGenre.value.trim();
+      btnLibApplyGenre.disabled = true;
+      try {
+        const res = await api.bulk_set_genre(paths, genre);
+        const okCount = (res && res.updated && res.updated.length) || 0;
+        const errCount = (res && res.errors && res.errors.length) || 0;
+        const label = genre || "sin género";
+        libState.selected.clear();
+        await scanLibrary(`Género actualizado (${label}): ${okCount} pistas${errCount ? ` · ${errCount} errores` : ""}.`);
+      } finally {
+        btnLibApplyGenre.disabled = libState.selected.size === 0;
+      }
+    });
+
+    btnLibDelete.addEventListener("click", async () => {
+      const api = getApi();
+      const paths = Array.from(libState.selected);
+      if (!api || !paths.length) return;
+      if (!libState.confirmingDelete) {
+        libState.confirmingDelete = true;
+        btnLibDelete.textContent = `¿BORRAR (${paths.length})?`;
+        libSummary.textContent = "Tocá ELIMINAR de nuevo para confirmar el borrado en disco.";
+        libState.confirmDeleteTimer = setTimeout(() => resetDeleteConfirm(), 4000);
+        return;
+      }
+      resetDeleteConfirm();
+      btnLibDelete.disabled = true;
+      try {
+        const res = await api.bulk_delete_tracks(paths);
+        const delCount = (res && res.deleted && res.deleted.length) || 0;
+        const errCount = (res && res.errors && res.errors.length) || 0;
+        libState.selected.clear();
+        await scanLibrary(`Eliminadas: ${delCount} pistas${errCount ? ` · ${errCount} errores` : ""}.`);
+      } finally {
+        btnLibDelete.disabled = libState.selected.size === 0;
+      }
+    });
+
+    btnLibExport.addEventListener("click", async () => {
+      const api = getApi();
+      if (!api || !api.export_to_rekordbox) return;
+      btnLibExport.disabled = true;
+      libSummary.textContent = "Exportando playlists para rekordbox…";
+      try {
+        const res = await api.export_to_rekordbox(["m3u8", "xml"]);
+        if (res && res.ok) {
+          libSummary.textContent = `Exportado: ${res.track_count} temas · ${res.playlist_count} playlists en descargas/rekordbox.`;
+        } else {
+          libSummary.textContent = (res && res.error) || "Error al exportar a rekordbox.";
+        }
+      } finally {
+        btnLibExport.disabled = false;
       }
     });
   </script>

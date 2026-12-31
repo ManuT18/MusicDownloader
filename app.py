@@ -25,7 +25,9 @@ from downloader import (
     descargar_cancion,
     es_error_reintentable,
 )
+from export_rekordbox import exportar_rekordbox
 from history import HistorialDescargas, clave_consulta, clave_url
+from library import cambiar_genero_archivos, eliminar_archivos, escanear_biblioteca
 from playlist_import import es_url_expandible, resolver_url_playlist
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -602,6 +604,51 @@ class Api:
         try:
             _open_directory(self.output_dir)
             return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def scan_library(self) -> dict:
+        """Escanea la carpeta de descargas y devuelve pistas, corruptas y duplicados."""
+        try:
+            data = escanear_biblioteca(self.output_dir)
+            return {"ok": True, **data}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def bulk_set_genre(self, paths: list[str], genre: str) -> dict:
+        """Cambia el género ID3v2.3 y mueve a subcarpeta los MP3 seleccionados."""
+        if not isinstance(paths, list) or not paths:
+            return {"ok": False, "error": "Seleccioná al menos una canción."}
+        try:
+            return cambiar_genero_archivos(
+                self.output_dir,
+                [str(p) for p in paths],
+                str(genre or ""),
+                history=self.history,
+                file_lock=self._file_lock,
+            )
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def bulk_delete_tracks(self, paths: list[str]) -> dict:
+        """Elimina de forma segura los MP3 seleccionados y limpia el historial."""
+        if not isinstance(paths, list) or not paths:
+            return {"ok": False, "error": "Seleccioná al menos una canción."}
+        try:
+            return eliminar_archivos(
+                self.output_dir,
+                [str(p) for p in paths],
+                history=self.history,
+                file_lock=self._file_lock,
+            )
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def export_to_rekordbox(self, formatos: list[str] | None = None) -> dict:
+        """Exporta playlists ``.m3u8`` por género y/o ``rekordbox.xml``."""
+        try:
+            elegidos = formatos if isinstance(formatos, list) and formatos else ("m3u8", "xml")
+            return exportar_rekordbox(self.output_dir, formatos=elegidos)
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 

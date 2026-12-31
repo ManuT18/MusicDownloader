@@ -14,6 +14,7 @@ import unittest
 from mutagen.id3 import ID3
 from PIL import Image
 
+import app
 from history import HistorialDescargas
 from library import cambiar_genero_archivos, eliminar_archivos, escanear_biblioteca
 from tags import escribir_tags_mp3
@@ -224,6 +225,31 @@ class TestLibraryActions(unittest.TestCase):
                 self.assertIsNone(history.buscar_existente("https://youtu.be/abc12345678", output_dir=out))
             finally:
                 outside.unlink(missing_ok=True)
+
+    def test_app_api_library_and_rekordbox_endpoints(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            mp3 = _generar_mp3(out / "House" / "One More Time.mp3", duration_sec=4.0, bitrate="256k")
+            escribir_tags_mp3(mp3, artist="Daft Punk", title="One More Time", genre="House")
+            api = app.Api(out)
+
+            scan = api.scan_library()
+            self.assertTrue(scan["ok"])
+            self.assertEqual(scan["stats"]["total"], 1)
+
+            upd = api.bulk_set_genre(["House/One More Time.mp3"], "French House")
+            self.assertTrue(upd["ok"])
+            self.assertEqual(upd["updated"][0]["new"], "French House/One More Time.mp3")
+
+            exp = api.export_to_rekordbox(["m3u8", "xml"])
+            self.assertTrue(exp["ok"])
+            self.assertEqual(exp["track_count"], 1)
+            self.assertTrue(Path(exp["xml_path"]).is_file())
+
+            rem = api.bulk_delete_tracks(["French House/One More Time.mp3"])
+            self.assertTrue(rem["ok"])
+            self.assertEqual(rem["deleted"], ["French House/One More Time.mp3"])
+            self.assertEqual(api.scan_library()["stats"]["total"], 0)
 
 
 if __name__ == "__main__":
