@@ -2139,6 +2139,8 @@
       else brandMeta.textContent = "WAV · PCM";
     }
 
+    let lastAudioValue = "mp3:320";
+
     function applySettings(s) {
       if (s.theme === "light" || s.theme === "dark") applyTheme(s.theme);
       if (s.output_dir) outputDirInput.value = s.output_dir;
@@ -2153,13 +2155,36 @@
         }
       }
       if (s.audio_format && s.audio_quality) {
-        formatSelect.value = `${s.audio_format}:${s.audio_quality}`;
+        lastAudioValue = `${s.audio_format}:${s.audio_quality}`;
+        formatSelect.value = lastAudioValue;
         updateBrandMeta(s.audio_format, s.audio_quality);
       }
       if (s.max_hilos_red && s.max_hilos_ffmpeg) {
         const cpuTxt = s.cpu_count ? ` · ${s.cpu_count} CPU` : "";
         threadsChip.textContent = `AUTO · ${s.max_hilos_red} RED / ${s.max_hilos_ffmpeg} FFMPEG${cpuTxt}`;
       }
+    }
+
+    async function installTool(key, label, btn) {
+      const api = getApi();
+      if (!api || !api.install_tool) return;
+      btn.disabled = true;
+      btn.textContent = "INSTALANDO…";
+      setFolderMessage(`Instalando ${label}…`);
+      try {
+        const res = await api.install_tool(key);
+        if (res && res.ok) {
+          setFolderMessage(`${label} instalado correctamente.`);
+          if (res.env) renderSystemEnv(res.env);
+          else await refreshSystemEnv();
+          return;
+        }
+        setFolderMessage((res && res.error) || `No se pudo instalar ${label}.`, true);
+      } catch (_) {
+        setFolderMessage(`Error al instalar ${label}.`, true);
+      }
+      btn.disabled = false;
+      btn.textContent = "INSTALAR";
     }
 
     function renderSystemEnv(env) {
@@ -2187,29 +2212,7 @@
             btn.type = "button";
             btn.className = "btn-install-tool";
             btn.textContent = "INSTALAR";
-            btn.addEventListener("click", async () => {
-              const api = getApi();
-              if (!api || !api.install_tool) return;
-              btn.disabled = true;
-              btn.textContent = "INSTALANDO…";
-              setFolderMessage(`Instalando ${info.label}…`);
-              try {
-                const res = await api.install_tool(key);
-                if (res && res.ok) {
-                  setFolderMessage(`${info.label} instalado correctamente.`);
-                  if (res.env) renderSystemEnv(res.env);
-                  else await refreshSystemEnv();
-                } else {
-                  setFolderMessage((res && res.error) || `No se pudo instalar ${info.label}.`, true);
-                  btn.disabled = false;
-                  btn.textContent = "INSTALAR";
-                }
-              } catch (_) {
-                setFolderMessage(`Error al instalar ${info.label}.`, true);
-                btn.disabled = false;
-                btn.textContent = "INSTALAR";
-              }
-            });
+            btn.addEventListener("click", () => installTool(key, info.label, btn));
             chip.append(btn);
           }
         }
@@ -2232,15 +2235,19 @@
     });
 
     formatSelect.addEventListener("change", async () => {
-      const [fmt, qual] = String(formatSelect.value || "mp3:320").split(":");
+      const nextValue = String(formatSelect.value || "mp3:320");
+      const [fmt, qual] = nextValue.split(":");
       const api = getApi();
       if (!api || !api.set_audio_format) return;
       const res = await api.set_audio_format(fmt, qual);
       if (res && res.ok) {
+        lastAudioValue = nextValue;
+        const label = formatSelect.selectedOptions[0]?.textContent || `${fmt.toUpperCase()} · ${qual}`;
         updateBrandMeta(fmt, qual);
-        setFolderMessage(`Formato actualizado: ${fmt.toUpperCase()} · ${qual}`);
-      } else if (res && res.error) {
-        setFolderMessage(res.error, true);
+        setFolderMessage(`Formato actualizado: ${label}`);
+      } else {
+        formatSelect.value = lastAudioValue;
+        if (res && res.error) setFolderMessage(res.error, true);
       }
     });
 
