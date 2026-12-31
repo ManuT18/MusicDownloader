@@ -80,6 +80,11 @@ class TestTags(unittest.TestCase):
             extraer_artista_titulo("Solo Titulo [HD]", canal="", consulta=""),
             ("", "Solo Titulo"),
         )
+        # Canal Topic: el canal es la fuente exacta del artista aunque el título tenga " - "
+        self.assertEqual(
+            extraer_artista_titulo("Song - Part 1", canal="Real Artist - Topic", consulta="Real Artist - Song"),
+            ("Real Artist", "Song - Part 1"),
+        )
 
     def test_escribir_tags_id3v23_and_convert_webp_cover(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -192,6 +197,30 @@ class TestGenreAndSubfolders(unittest.TestCase):
                 api.history.buscar_existente("https://youtu.be/FGBhQbmPwH8", output_dir=out),
                 "French House/One More Time.mp3",
             )
+            # Una vez terminada, no debe permitir cambiar el género (consistente con la UI)
+            self.assertFalse(api.set_item_genre(item["id"], "Techno")["ok"])
+
+    def test_duplicate_download_does_not_create_empty_genre_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            fake_entry = {
+                "webpage_url": "https://www.youtube.com/watch?v=abcdefghijk",
+                "title": "Song Title",
+                "channel": "Artist - Topic",
+                "duration": 200,
+            }
+            with (
+                patch.object(downloader, "_buscar_candidatos", return_value=[fake_entry]),
+                patch.object(downloader.shutil, "which", return_value="ffmpeg"),
+            ):
+                with self.assertRaises(downloader.YaDescargadaError):
+                    downloader.descargar_cancion(
+                        "Artist - Song Title",
+                        carpeta_destino=out,
+                        genero="Fantasma",
+                        check_duplicate=lambda url, title: "Fantasma/Song Title.mp3",
+                    )
+            self.assertFalse((out / "Fantasma").exists())
 
     def test_descargar_cancion_saves_title_only_in_genre_folder_with_artist_tag(self) -> None:
         with tempfile.TemporaryDirectory() as td:
