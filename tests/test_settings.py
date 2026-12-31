@@ -111,6 +111,22 @@ class TestAppSettings(unittest.TestCase):
             api = app.Api(Path(td))
             self.assertFalse(api.install_tool("desconocida")["ok"])
 
+    def test_resolver_directorios_app_separates_resources_when_frozen(self) -> None:
+        res_dir, app_dir = app.resolver_directorios_app(
+            frozen=True,
+            meipass=r"C:\Temp\_MEI123",
+            executable=r"C:\Apps\MusicDownloader\MusicDownloader.exe",
+        )
+        self.assertEqual(res_dir, Path(r"C:\Temp\_MEI123"))
+        self.assertEqual(app_dir, Path(r"C:\Apps\MusicDownloader"))
+
+        src_res, src_app = app.resolver_directorios_app(
+            frozen=False,
+            module_file=r"C:\Dev\MusicDownloader\app.py",
+        )
+        self.assertEqual(src_res, Path(r"C:\Dev\MusicDownloader"))
+        self.assertEqual(src_app, Path(r"C:\Dev\MusicDownloader"))
+
 
 class TestMultiFormatPipeline(unittest.TestCase):
     def test_history_detects_flac_m4a_wav_and_youtube_noise_on_disk(self) -> None:

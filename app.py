@@ -40,9 +40,26 @@ from system_tools import (
     validar_formato_calidad,
 )
 
-BASE_DIR = Path(__file__).resolve().parent
-UI_FILE = BASE_DIR / "ui" / "index.html"
-ICON_FILE = BASE_DIR / "assets" / "icon.ico"
+def resolver_directorios_app(
+    *,
+    frozen: bool | None = None,
+    meipass: str | Path | None = None,
+    executable: str | Path | None = None,
+    module_file: str | Path | None = None,
+) -> tuple[Path, Path]:
+    """Devuelve ``(resource_dir, app_dir)`` separando recursos internos de datos persistentes."""
+    is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
+    if is_frozen:
+        exe_dir = Path(executable or sys.executable).resolve().parent
+        res_dir = Path(meipass or getattr(sys, "_MEIPASS", exe_dir))
+        return res_dir, exe_dir
+    base = Path(module_file or __file__).resolve().parent
+    return base, base
+
+
+RESOURCE_DIR, BASE_DIR = resolver_directorios_app()
+UI_FILE = RESOURCE_DIR / "ui" / "index.html"
+ICON_FILE = RESOURCE_DIR / "assets" / "icon.ico"
 DEFAULT_OUTPUT_DIR = BASE_DIR / "descargas"
 
 MAX_HILOS_RED, MAX_HILOS_FFMPEG = detectar_hilos_optimos()
