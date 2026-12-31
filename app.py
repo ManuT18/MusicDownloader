@@ -1,7 +1,7 @@
 # Copyright (C) 2026 ManuT18
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Paso 4: importar CSV, evitar repetidos y reintento automático."""
-
+ 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -37,6 +37,43 @@ RETRY_DELAYS = (2.0, 5.0)
 _VALID_THEMES = frozenset({"light", "dark", ""})
 _THEME_BG = {"light": "#e4ebe6", "dark": "#0d1012"}
 PREFS_FILENAME = ".prefs.json"
+WINDOW_MIN_SIZE = (340, 420)
+WINDOW_FALLBACK_SIZE = (1280, 820)
+
+
+def calcular_geometria_inicial(
+    screen_width: int,
+    screen_height: int,
+    *,
+    screen_x: int = 0,
+    screen_y: int = 0,
+    min_size: tuple[int, int] = WINDOW_MIN_SIZE,
+) -> tuple[int, int, int, int]:
+    """Calcula ``(width, height, x, y)`` grande y centrado sin desbordar la pantalla."""
+    min_w, min_h = min_size
+    max_w = max(min_w, screen_width - 40)
+    max_h = max(min_h, screen_height - 60)
+    width = max(min_w, min(int(screen_width * 0.80), 1360, max_w))
+    height = max(min_h, min(int(screen_height * 0.82), 920, max_h))
+    x = screen_x + max(0, (screen_width - width) // 2)
+    y = screen_y + max(0, (screen_height - height) // 2)
+    return width, height, x, y
+
+
+def _geometria_pantalla_principal() -> tuple[int, int, int | None, int | None]:
+    try:
+        screens = webview.screens
+        if screens:
+            s = screens[0]
+            return calcular_geometria_inicial(
+                int(s.width),
+                int(s.height),
+                screen_x=int(getattr(s, "x", 0)),
+                screen_y=int(getattr(s, "y", 0)),
+            )
+    except Exception:
+        pass
+    return WINDOW_FALLBACK_SIZE[0], WINDOW_FALLBACK_SIZE[1], None, None
 
 
 class ItemState(StrEnum):
@@ -533,13 +570,16 @@ class Api:
 def main() -> int:
     api = Api(DEFAULT_OUTPUT_DIR)
     initial_bg = _THEME_BG.get(api.get_theme(), "#0d1012")
+    width, height, x, y = _geometria_pantalla_principal()
     window = webview.create_window(
         title="MusicDownloader",
         url=UI_FILE.as_uri(),
         js_api=api,
-        width=760,
-        height=620,
-        min_size=(340, 420),
+        width=width,
+        height=height,
+        x=x,
+        y=y,
+        min_size=WINDOW_MIN_SIZE,
         background_color=initial_bg,
     )
     api.attach_window(window)

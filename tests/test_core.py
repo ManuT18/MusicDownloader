@@ -369,6 +369,22 @@ class TestQueueApi(unittest.TestCase):
             self.assertTrue(api_reloaded.set_theme("dark")["ok"])
             self.assertEqual(app.Api(out).get_theme(), "dark")
 
+    def test_calcular_geometria_inicial_sizes_and_centers(self) -> None:
+        w, h, x, y = app.calcular_geometria_inicial(1920, 1200)
+        self.assertGreaterEqual(w, 1200)
+        self.assertGreaterEqual(h, 800)
+        self.assertLessEqual(w, 1920)
+        self.assertLessEqual(h, 1200)
+        self.assertEqual(x, (1920 - w) // 2)
+        self.assertEqual(y, (1200 - h) // 2)
+
+        # Pantalla chica: no debe desbordar ni quedar mal centrada con offset de monitor
+        sw, sh, sx, sy = app.calcular_geometria_inicial(1280, 720, screen_x=100, screen_y=50)
+        self.assertLess(sw, 1280)
+        self.assertLess(sh, 720)
+        self.assertEqual(sx, 100 + (1280 - sw) // 2)
+        self.assertEqual(sy, 50 + (720 - sh) // 2)
+
 
 if __name__ == "__main__":
     unittest.main()
