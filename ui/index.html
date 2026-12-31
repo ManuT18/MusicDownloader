@@ -1476,8 +1476,8 @@
             type="text"
             list="genre-list"
             maxlength="60"
-            placeholder="GÉNERO"
-            title="Crea subcarpeta en descargas/ y guarda el tag Genre (ID3v2.3)"
+            placeholder="GÉNERO (AUTO)"
+            title="Dejalo vacío para detectar el género automáticamente desde tu biblioteca o metadata"
           >
           <button id="btn-add" class="btn-add" type="submit">+ AGREGAR</button>
         </div>
@@ -1490,20 +1490,7 @@
         </div>
       </form>
 
-      <datalist id="genre-list">
-        <option value="Techno"></option>
-        <option value="Tech House"></option>
-        <option value="House"></option>
-        <option value="Melodic Techno"></option>
-        <option value="Electronic"></option>
-        <option value="Reggaeton"></option>
-        <option value="Cachengue"></option>
-        <option value="Cumbia"></option>
-        <option value="Pop"></option>
-        <option value="Rock"></option>
-        <option value="Hip Hop"></option>
-        <option value="R&amp;B"></option>
-      </datalist>
+      <datalist id="genre-list"></datalist>
 
       <section class="queue-panel" aria-label="Cola de descargas">
         <div class="queue-head">
@@ -1944,6 +1931,7 @@
           renderSnapshot();
         }
       }
+      refreshGenres();
     });
 
     // Form & Actions
@@ -2256,11 +2244,29 @@
       folderStatus.dataset.error = String(isError);
     }
 
+    const genreList = document.getElementById("genre-list");
+
+    async function refreshGenres() {
+      const api = getApi();
+      if (!api || !api.get_genres || !genreList) return;
+      try {
+        const genres = await api.get_genres();
+        if (!Array.isArray(genres)) return;
+        genreList.innerHTML = "";
+        for (const g of genres) {
+          const opt = document.createElement("option");
+          opt.value = g;
+          genreList.append(opt);
+        }
+      } catch (_) {}
+    }
+
     function applyOutputDirChange(newDir, prefix = "Carpeta actualizada") {
       if (newDir) outputDirInput.value = newDir;
       setFolderMessage(`${prefix}: ${newDir}`);
       libState.scannedOnce = false;
       libState.currentFolder = "";
+      refreshGenres();
       if (!viewLibrary.classList.contains("hidden")) {
         scanLibrary(`Carpeta cambiada. Escaneando ${newDir}…`);
       } else {
@@ -2731,6 +2737,7 @@
         }
         resetDeleteConfirm();
         updateLibGenreOptions();
+        refreshGenres();
         setLibScanning(false);
         renderLibrary();
         libSummary.textContent = noticeAfter || `Escaneo listo: ${libState.stats.total} pistas (${libState.stats.corrupt} corruptas, ${libState.stats.duplicate_groups} grupos duplicados).`;
