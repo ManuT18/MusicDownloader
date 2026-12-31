@@ -33,6 +33,9 @@ MAX_HILOS_RED = 4
 MAX_HILOS_FFMPEG = 2
 MAX_REINTENTOS = 2
 RETRY_DELAYS = (2.0, 5.0)
+_VALID_THEMES = frozenset({"light", "dark", ""})
+_THEME_BG = {"light": "#f4f6fa", "dark": "#0e1116"}
+PREFS_FILENAME = ".prefs.json"
 
 
 class ItemState(StrEnum):
@@ -80,6 +83,7 @@ class Api:
         self.max_reintentos = max(0, max_reintentos)
         self.retry_delays = retry_delays or (1.0,)
         self.history = HistorialDescargas(self.output_dir)
+        self._prefs_path = self.output_dir / PREFS_FILENAME
         self._window: webview.Window | None = None
         self._lock = threading.Lock()
         self._js_lock = threading.Lock()
@@ -493,9 +497,41 @@ class Api:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
+    def _read_prefs(self) -> dict:
+        if not self._prefs_path.is_file():
+            return {}
+        try:
+            data = json.loads(self._prefs_path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _write_prefs(self, prefs: dict) -> None:
+        self._prefs_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._prefs_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(prefs, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(self._prefs_path)
+
+    def get_theme(self) -> str:
+        """Devuelve el tema guardado: ``'light'``, ``'dark'`` o ``''`` (según el sistema)."""
+        value = str(self._read_prefs().get("theme") or "").strip().lower()
+        return value if value in _VALID_THEMES else ""
+
+    def set_theme(self, theme: str) -> dict:
+        """Guarda la preferencia de tema claro/oscuro en disco."""
+        value = str(theme or "").strip().lower()
+        if value not in _VALID_THEMES:
+            return {"ok": False, "error": "Tema inválido. Usá 'light', 'dark' o ''."}
+        with self._file_lock:
+            prefs = self._read_prefs()
+            prefs["theme"] = value
+            self._write_prefs(prefs)
+        return {"ok": True, "theme": value}
+
 
 def main() -> int:
     api = Api(DEFAULT_OUTPUT_DIR)
+    initial_bg = _THEME_BG.get(api.get_theme(), "#0e1116")
     window = webview.create_window(
         title="MusicDownloader",
         url=UI_FILE.as_uri(),
@@ -503,7 +539,7 @@ def main() -> int:
         width=760,
         height=620,
         min_size=(340, 420),
-        background_color="#0e1116",
+        background_color=initial_bg,
     )
     api.attach_window(window)
     webview.start(debug=False)

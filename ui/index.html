@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>MusicDownloader</title>
+  <script>
+    try {
+      const saved = localStorage.getItem("md_theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.dataset.theme = saved;
+      }
+    } catch (_) {}
+  </script>
   <style>
     :root {
       --bg-light: #f4f6fa;
@@ -54,13 +62,14 @@
       --warning: var(--warning-light);
       --shadow: var(--shadow-light);
 
-      color-scheme: light dark;
+      color-scheme: light;
       accent-color: var(--accent);
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
 
     @media (prefers-color-scheme: dark) {
-      :root {
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
         --bg: var(--bg-dark);
         --card: var(--card-dark);
         --border: var(--border-dark);
@@ -79,23 +88,42 @@
       }
     }
 
-    @supports (color: light-dark(white, black)) {
-      :root {
-        --bg: light-dark(var(--bg-light), var(--bg-dark));
-        --card: light-dark(var(--card-light), var(--card-dark));
-        --border: light-dark(var(--border-light), var(--border-dark));
-        --text: light-dark(var(--text-light), var(--text-dark));
-        --muted: light-dark(var(--muted-light), var(--muted-dark));
-        --input-bg: light-dark(var(--input-light), var(--input-dark));
-        --row-hover: light-dark(var(--row-hover-light), var(--row-hover-dark));
-        --accent: light-dark(var(--accent-light), var(--accent-dark));
-        --accent-hover: light-dark(var(--accent-hover-light), var(--accent-hover-dark));
-        --accent-text: light-dark(var(--accent-text-light), var(--accent-text-dark));
-        --track: light-dark(var(--track-light), var(--track-dark));
-        --success: light-dark(var(--success-light), var(--success-dark));
-        --error: light-dark(var(--error-light), var(--error-dark));
-        --warning: light-dark(var(--warning-light), var(--warning-dark));
-      }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: var(--bg-dark);
+      --card: var(--card-dark);
+      --border: var(--border-dark);
+      --text: var(--text-dark);
+      --muted: var(--muted-dark);
+      --input-bg: var(--input-dark);
+      --row-hover: var(--row-hover-dark);
+      --accent: var(--accent-dark);
+      --accent-hover: var(--accent-hover-dark);
+      --accent-text: var(--accent-text-dark);
+      --track: var(--track-dark);
+      --success: var(--success-dark);
+      --error: var(--error-dark);
+      --warning: var(--warning-dark);
+      --shadow: var(--shadow-dark);
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: var(--bg-light);
+      --card: var(--card-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --input-bg: var(--input-light);
+      --row-hover: var(--row-hover-light);
+      --accent: var(--accent-light);
+      --accent-hover: var(--accent-hover-light);
+      --accent-text: var(--accent-text-light);
+      --track: var(--track-light);
+      --success: var(--success-light);
+      --error: var(--error-light);
+      --warning: var(--warning-light);
+      --shadow: var(--shadow-light);
     }
 
     *, *::before, *::after {
@@ -194,6 +222,43 @@
       white-space: nowrap;
       flex-shrink: 0;
     }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn-theme {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--input-bg);
+      color: var(--text);
+      flex-shrink: 0;
+    }
+
+    .btn-theme:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--row-hover);
+    }
+
+    .btn-theme .icon-sun { display: none; }
+    .btn-theme .icon-moon { display: block; }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .btn-theme .icon-sun { display: block; }
+      :root:not([data-theme="light"]) .btn-theme .icon-moon { display: none; }
+    }
+
+    :root[data-theme="dark"] .btn-theme .icon-sun { display: block; }
+    :root[data-theme="dark"] .btn-theme .icon-moon { display: none; }
+    :root[data-theme="light"] .btn-theme .icon-sun { display: none; }
+    :root[data-theme="light"] .btn-theme .icon-moon { display: block; }
 
     form {
       display: flex;
@@ -738,7 +803,18 @@
           <p class="subtitle">Escribí una canción o pegá varias líneas (una por tema)</p>
         </div>
       </div>
-      <span class="badge">MP3 · 320 kbps</span>
+      <div class="header-actions">
+        <span class="badge">MP3 · 320 kbps</span>
+        <button id="btn-theme" class="btn-theme" type="button" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema claro/oscuro">
+          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
     </header>
 
     <form id="add-form" novalidate>
@@ -812,6 +888,7 @@
     const songsInput = document.getElementById("songs-input");
     const officialOnly = document.getElementById("official-only");
     const btnCsv = document.getElementById("btn-csv");
+    const btnTheme = document.getElementById("btn-theme");
     const emptyState = document.getElementById("empty-state");
     const queueTable = document.getElementById("queue-table");
     const queueBody = document.getElementById("queue-body");
@@ -1083,6 +1160,49 @@
     btnFolder.addEventListener("click", async () => {
       if (window.pywebview && window.pywebview.api) {
         await window.pywebview.api.open_folder();
+      }
+    });
+
+    function getEffectiveTheme() {
+      const explicit = document.documentElement.dataset.theme;
+      if (explicit === "light" || explicit === "dark") {
+        return explicit;
+      }
+      return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
+    }
+
+    function applyTheme(theme) {
+      if (theme === "light" || theme === "dark") {
+        document.documentElement.dataset.theme = theme;
+        try { localStorage.setItem("md_theme", theme); } catch (_) {}
+      } else {
+        delete document.documentElement.dataset.theme;
+        try { localStorage.removeItem("md_theme"); } catch (_) {}
+      }
+      const next = getEffectiveTheme() === "dark" ? "claro" : "oscuro";
+      const label = `Cambiar a tema ${next}`;
+      btnTheme.title = label;
+      btnTheme.setAttribute("aria-label", label);
+    }
+
+    applyTheme(document.documentElement.dataset.theme || "");
+
+    btnTheme.addEventListener("click", async () => {
+      const next = getEffectiveTheme() === "dark" ? "light" : "dark";
+      applyTheme(next);
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.set_theme) {
+        await window.pywebview.api.set_theme(next);
+      }
+    });
+
+    window.addEventListener("pywebviewready", async () => {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.get_theme) {
+        const saved = await window.pywebview.api.get_theme();
+        if (saved === "light" || saved === "dark") {
+          applyTheme(saved);
+        }
       }
     });
   </script>

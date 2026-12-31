@@ -352,6 +352,23 @@ class TestQueueApi(unittest.TestCase):
             self.assertLess(elapsed, 1.5)
             self.assertEqual(api.get_state()["items"][0]["state"], "cancelled")
 
+    def test_theme_persists_and_rejects_invalid_values(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            api = app.Api(out)
+            self.assertEqual(api.get_theme(), "")
+
+            res_bad = api.set_theme("neon")
+            self.assertFalse(res_bad["ok"])
+            self.assertEqual(api.get_theme(), "")
+
+            self.assertTrue(api.set_theme("light")["ok"])
+            api_reloaded = app.Api(out)
+            self.assertEqual(api_reloaded.get_theme(), "light")
+
+            self.assertTrue(api_reloaded.set_theme("dark")["ok"])
+            self.assertEqual(app.Api(out).get_theme(), "dark")
+
 
 if __name__ == "__main__":
     unittest.main()
