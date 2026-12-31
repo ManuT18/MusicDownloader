@@ -261,3 +261,28 @@ class HistorialDescargas:
                     (query_norm, url_key, title_norm, channel_norm, filename, now),
                 )
                 conn.commit()
+
+    def actualizar_ruta(self, old_rel: str, new_rel: str) -> None:
+        """Actualiza la ruta relativa registrada cuando un MP3 se mueve de carpeta."""
+        if not old_rel or not new_rel or old_rel == new_rel:
+            return
+        with self._lock:
+            if not self.db_path.exists():
+                return
+            with contextlib.closing(self._connect()) as conn:
+                conn.execute(
+                    "UPDATE descargas SET filename = ? WHERE filename = ?",
+                    (new_rel, old_rel),
+                )
+                conn.commit()
+
+    def eliminar_ruta(self, rel_path: str) -> None:
+        """Elimina del historial las filas asociadas a ``rel_path``."""
+        if not rel_path:
+            return
+        with self._lock:
+            if not self.db_path.exists():
+                return
+            with contextlib.closing(self._connect()) as conn:
+                conn.execute("DELETE FROM descargas WHERE filename = ?", (rel_path,))
+                conn.commit()
