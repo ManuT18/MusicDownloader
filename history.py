@@ -13,16 +13,20 @@ import threading
 import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
+from system_tools import SUPPORTED_AUDIO_SUFFIXES
+
 DB_FILENAME = ".historial.db"
 
 _TRACKING_PARAMS = {"si", "feature", "pp", "utm_source", "utm_medium", "utm_campaign"}
 COPY_SUFFIX_RE = re.compile(r"\s*\(\d+\)\s*$")
 DASH_SPLIT_RE = re.compile(r"\s+[-–—]\s+")
-_VERSION_TAG_RE = re.compile(
+NOISE_BRACKETS_RE = re.compile(
     r"\s*[\(\[]\s*(?:"
-    r"official\s+(?:music\s+)?video|official\s+audio|official\s+lyric\s+video|"
-    r"official\s+visualizer|audio\s+oficial|video\s+oficial|videoclip\s+oficial|"
-    r"lyric\s+video|lyrics|hd|hq|4k"
+    r"official\s+(?:music\s+|lyric\s+|hd\s+|4k\s+)?(?:video|audio|visualizer)|"
+    r"(?:video|audio|videoclip|video\s+clip|clip)\s+oficial|"
+    r"video\s+(?:lyric|con\s+letra)(?:\s+\d{4})?|"
+    r"pseudo\s+video|lyric\s+video|video\s+lyric|lyrics|con\s+letra|letra|subtitulado|"
+    r"audio|hd|hq|4k|uhd|1080p|720p|topic|explicit|clean\s+version|original\s+mix"
     r")\s*[\)\]]\s*",
     re.IGNORECASE,
 )
@@ -92,7 +96,7 @@ def limpiar_nombre_archivo(stem: str) -> str:
     texto = stem or ""
     while True:
         nuevo = COPY_SUFFIX_RE.sub("", texto)
-        nuevo = _VERSION_TAG_RE.sub(" ", nuevo).strip()
+        nuevo = NOISE_BRACKETS_RE.sub(" ", nuevo).strip()
         if nuevo == texto:
             break
         texto = nuevo
@@ -117,14 +121,16 @@ def _coincide_en_disco(base: Path, referencia: str) -> str | None:
     # Solo comparar título suelto cuando tiene >= 2 palabras para evitar falsos positivos
     permitir_title_part = len(title_part.split()) >= 2
 
-    for mp3 in sorted(base.rglob("*.mp3")):
-        stem_norm = limpiar_nombre_archivo(mp3.stem)
+    for audio_file in sorted(base.rglob("*")):
+        if audio_file.suffix.lower() not in SUPPORTED_AUDIO_SUFFIXES or not audio_file.is_file():
+            continue
+        stem_norm = limpiar_nombre_archivo(audio_file.stem)
         if not stem_norm:
             continue
         if ref_norm and stem_norm == ref_norm:
-            return mp3.relative_to(base).as_posix()
+            return audio_file.relative_to(base).as_posix()
         if permitir_title_part and stem_norm == title_part:
-            return mp3.relative_to(base).as_posix()
+            return audio_file.relative_to(base).as_posix()
     return None
 
 

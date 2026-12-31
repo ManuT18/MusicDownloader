@@ -9,6 +9,9 @@ from pathlib import Path
 import shutil
 import subprocess
 
+DEFAULT_AUDIO_FORMAT = "mp3"
+DEFAULT_AUDIO_QUALITY = "320"
+
 AUDIO_PRESETS: tuple[dict[str, str], ...] = (
     {"format": "mp3", "quality": "320", "label": "MP3 · 320 kbps"},
     {"format": "mp3", "quality": "256", "label": "MP3 · 256 kbps"},
@@ -21,6 +24,7 @@ AUDIO_PRESETS: tuple[dict[str, str], ...] = (
 )
 
 VALID_AUDIO_COMBOS = frozenset((p["format"], p["quality"]) for p in AUDIO_PRESETS)
+SUPPORTED_AUDIO_SUFFIXES = frozenset(f".{p['format']}" for p in AUDIO_PRESETS)
 
 _TOOL_SPECS: dict[str, dict] = {
     "ffmpeg": {

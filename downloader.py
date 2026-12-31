@@ -564,6 +564,59 @@ def _guardar_archivo_seguro(
         return ruta_final
 
 
+def _escribir_tags_m4a(
+    audio_tmp: Path,
+    *,
+    artist: str,
+    title: str,
+    genre: str,
+    cover_bytes: bytes | None,
+    cover_mime: str,
+) -> None:
+    from mutagen.mp4 import MP4, MP4Cover
+
+    tags = MP4(str(audio_tmp))
+    for key, val in (("\xa9nam", title), ("\xa9ART", artist), ("\xa9gen", genre)):
+        if val.strip():
+            tags[key] = [val.strip()]
+    if cover_bytes:
+        cov_fmt = MP4Cover.FORMAT_PNG if cover_mime == "image/png" else MP4Cover.FORMAT_JPEG
+        tags["covr"] = [MP4Cover(cover_bytes, imageformat=cov_fmt)]
+    tags.save()
+
+
+def _escribir_tags_flac(
+    audio_tmp: Path,
+    *,
+    artist: str,
+    title: str,
+    genre: str,
+    cover_bytes: bytes | None,
+    cover_mime: str,
+) -> None:
+    from mutagen.flac import FLAC, Picture
+
+    audio = FLAC(str(audio_tmp))
+    for key, val in (("title", title), ("artist", artist), ("genre", genre)):
+        if val.strip():
+            audio[key] = val.strip()
+    if cover_bytes:
+        pic = Picture()
+        pic.type = 3
+        pic.mime = cover_mime
+        pic.data = cover_bytes
+        audio.clear_pictures()
+        audio.add_picture(pic)
+    audio.save()
+
+
+_TAG_WRITERS = {
+    "mp3": escribir_tags_mp3,
+    "m4a": _escribir_tags_m4a,
+    "flac": _escribir_tags_flac,
+}
+
+
 def _aplicar_tags_y_caratula(
     audio_tmp: Path,
     info_final: dict | None,
@@ -575,8 +628,8 @@ def _aplicar_tags_y_caratula(
     incrustar_caratula: bool,
 ) -> None:
     """Descarga carátula opcional y escribe metadatos limpios según formato."""
-    fmt = formato.lower()
-    if fmt == "wav":
+    writer = _TAG_WRITERS.get(formato.lower())
+    if writer is None:
         return
 
     cover_bytes: bytes | None = None
@@ -587,52 +640,14 @@ def _aplicar_tags_y_caratula(
         if cover is not None:
             cover_bytes, cover_mime = cover
 
-    if fmt == "mp3":
-        escribir_tags_mp3(
-            audio_tmp,
-            artist=artist,
-            title=title,
-            genre=genre,
-            cover_bytes=cover_bytes,
-            cover_mime=cover_mime,
-        )
-        return
-
-    try:
-        if fmt == "m4a":
-            from mutagen.mp4 import MP4, MP4Cover
-
-            tags = MP4(str(audio_tmp))
-            if title.strip():
-                tags["\xa9nam"] = [title.strip()]
-            if artist.strip():
-                tags["\xa9ART"] = [artist.strip()]
-            if genre.strip():
-                tags["\xa9gen"] = [genre.strip()]
-            if cover_bytes:
-                cov_fmt = MP4Cover.FORMAT_PNG if cover_mime == "image/png" else MP4Cover.FORMAT_JPEG
-                tags["covr"] = [MP4Cover(cover_bytes, imageformat=cov_fmt)]
-            tags.save()
-        elif fmt == "flac":
-            from mutagen.flac import FLAC, Picture
-
-            audio = FLAC(str(audio_tmp))
-            if title.strip():
-                audio["title"] = title.strip()
-            if artist.strip():
-                audio["artist"] = artist.strip()
-            if genre.strip():
-                audio["genre"] = genre.strip()
-            if cover_bytes:
-                pic = Picture()
-                pic.type = 3
-                pic.mime = cover_mime
-                pic.data = cover_bytes
-                audio.clear_pictures()
-                audio.add_picture(pic)
-            audio.save()
-    except Exception:
-        pass
+    writer(
+        audio_tmp,
+        artist=artist,
+        title=title,
+        genre=genre,
+        cover_bytes=cover_bytes,
+        cover_mime=cover_mime,
+    )
 
 
 def descargar_cancion(

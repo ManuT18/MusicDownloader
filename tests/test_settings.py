@@ -4,13 +4,52 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from mutagen.flac import FLAC
+from mutagen.mp4 import MP4
+from PIL import Image
+
 import app
+import downloader
+from history import HistorialDescargas
 import system_tools
+
+
+def _crear_audio_silencio(destino: Path) -> Path:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise unittest.SkipTest("FFmpeg no disponible")
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=44100:cl=mono",
+        "-t",
+        "0.5",
+        "-c:a",
+        "pcm_s16le",
+        str(destino),
+    ]
+    proc = subprocess.run(cmd, capture_output=True)
+    if proc.returncode != 0:
+        raise RuntimeError("No se pudo generar audio de prueba")
+    return destino
+
+
+def _crear_cover_jpeg() -> bytes:
+    img = Image.new("RGB", (32, 32), (255, 90, 31))
+    buf = BytesIO()
+    img.save(buf, format="JPEG")
+    return buf.getvalue()
 
 
 class TestSystemTools(unittest.TestCase):
@@ -71,6 +110,75 @@ class TestAppSettings(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             api = app.Api(Path(td))
             self.assertFalse(api.install_tool("desconocida")["ok"])
+
+
+class TestMultiFormatPipeline(unittest.TestCase):
+    def test_history_detects_flac_m4a_wav_and_youtube_noise_on_disk(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            (out / "House").mkdir()
+            flac_file = out / "House" / "One More Time (Pseudo Video).flac"
+            flac_file.write_bytes(b"flac")
+            m4a_file = out / "Midnight City (Audio).m4a"
+            m4a_file.write_bytes(b"m4a")
+            wav_file = out / "Blue Monday.wav"
+            wav_file.write_bytes(b"wav")
+
+            h = HistorialDescargas(out)
+            self.assertEqual(h.buscar_existente("Daft Punk - One More Time", output_dir=out), "House/One More Time (Pseudo Video).flac")
+            self.assertEqual(h.buscar_existente("M83 - Midnight City", output_dir=out), "Midnight City (Audio).m4a")
+            self.assertEqual(h.buscar_existente("New Order - Blue Monday", output_dir=out), "Blue Monday.wav")
+
+    def test_convertir_audio_and_tags_m4a_flac_wav(self) -> None:
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            raise unittest.SkipTest("FFmpeg no disponible")
+        cover = _crear_cover_jpeg()
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            raw = _crear_audio_silencio(base / "raw.wav")
+
+            for fmt, qual in (("m4a", "192"), ("flac", "lossless"), ("wav", "lossless")):
+                out_file = base / f"track.{fmt}"
+                downloader._convertir_audio(ffmpeg, raw, out_file, fmt, qual, None, None, lambda: None)
+                with patch.object(downloader, "descargar_caratula", return_value=(cover, "image/jpeg")):
+                    downloader._aplicar_tags_y_caratula(
+                        out_file,
+                        {"thumbnail": "https://example.com/c.jpg"},
+                        formato=fmt,
+                        artist="Daft Punk",
+                        title="One More Time",
+                        genre="House",
+                        incrustar_caratula=True,
+                    )
+                self.assertTrue(out_file.is_file())
+                if fmt == "m4a":
+                    tags = MP4(str(out_file))
+                    self.assertEqual(tags.get("\xa9ART"), ["Daft Punk"])
+                    self.assertEqual(tags.get("\xa9nam"), ["One More Time"])
+                    self.assertEqual(tags.get("\xa9gen"), ["House"])
+                    self.assertTrue(tags.get("covr"))
+                elif fmt == "flac":
+                    tags = FLAC(str(out_file))
+                    self.assertEqual(tags.get("artist"), ["Daft Punk"])
+                    self.assertEqual(tags.get("title"), ["One More Time"])
+                    self.assertEqual(tags.get("genre"), ["House"])
+                    self.assertEqual(len(tags.pictures), 1)
+
+    def test_aplicar_tags_m4a_does_not_swallow_corrupt_file_error(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            bad = Path(td) / "corrupt.m4a"
+            bad.write_bytes(b"not-a-real-mp4")
+            with self.assertRaises(Exception):
+                downloader._aplicar_tags_y_caratula(
+                    bad,
+                    {},
+                    formato="m4a",
+                    artist="Artist",
+                    title="Title",
+                    genre="Genre",
+                    incrustar_caratula=False,
+                )
 
 
 if __name__ == "__main__":

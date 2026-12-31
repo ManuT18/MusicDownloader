@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 
 from mutagen.id3 import APIC, ID3, ID3NoHeaderError, TCON, TIT2, TPE1
 
-from history import COPY_SUFFIX_RE, DASH_SPLIT_RE, es_url, normalizar_texto
+from history import COPY_SUFFIX_RE, DASH_SPLIT_RE, NOISE_BRACKETS_RE, es_url, normalizar_texto
 
 MAX_COVER_BYTES = 5 * 1024 * 1024
 MAX_COVER_PX = 1000
@@ -29,16 +29,6 @@ _FULLWIDTH_MAP = str.maketrans(
     }
 )
 
-_NOISE_BRACKETS_RE = re.compile(
-    r"\s*[\(\[]\s*(?:"
-    r"official\s+(?:music\s+|lyric\s+|hd\s+|4k\s+)?(?:video|audio|visualizer)|"
-    r"(?:video|audio|videoclip|video\s+clip|clip)\s+oficial|"
-    r"video\s+(?:lyric|con\s+letra)(?:\s+\d{4})?|"
-    r"pseudo\s+video|lyric\s+video|video\s+lyric|lyrics|con\s+letra|letra|subtitulado|"
-    r"audio|hd|hq|4k|uhd|1080p|720p|topic|explicit|clean\s+version|original\s+mix"
-    r")\s*[\)\]]\s*",
-    re.IGNORECASE,
-)
 _PIPE_NOISE_RE = re.compile(
     r"\s*\|\s*(?:"
     r"(?:video\s+lyric|lyric\s+video|video\s+con\s+letra|video\s+oficial|"
@@ -65,7 +55,7 @@ def limpiar_titulo(titulo: str) -> str:
     """Elimina sufijos basura típicos de YouTube y normaliza puntuación fullwidth."""
     texto = (titulo or "").translate(_FULLWIDTH_MAP).strip()
     while True:
-        nuevo = _NOISE_BRACKETS_RE.sub(" ", texto)
+        nuevo = NOISE_BRACKETS_RE.sub(" ", texto)
         nuevo = _PIPE_NOISE_RE.sub("", nuevo)
         nuevo = _TRAILING_NOISE_RE.sub("", nuevo)
         nuevo = COPY_SUFFIX_RE.sub("", nuevo)
