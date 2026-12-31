@@ -545,20 +545,48 @@ def _convertir_a_mp3(
 
 def _guardar_mp3_seguro(
     mp3_tmp: Path,
-    destino: Path,
+    carpeta_final: Path,
     nombre_base: str,
     file_lock: threading.Lock | None,
 ) -> Path:
-    """Mueve el MP3 final a ``destino`` evitando colisiones de nombre."""
+    """Crea ``carpeta_final`` si hace falta y mueve el MP3 evitando colisiones."""
     lock_ctx = file_lock if file_lock is not None else contextlib.nullcontext()
     with lock_ctx:
-        ruta_final = destino / f"{nombre_base}.mp3"
+        carpeta_final.mkdir(parents=True, exist_ok=True)
+        ruta_final = carpeta_final / f"{nombre_base}.mp3"
         contador = 2
         while ruta_final.exists():
-            ruta_final = destino / f"{nombre_base} ({contador}).mp3"
+            ruta_final = carpeta_final / f"{nombre_base} ({contador}).mp3"
             contador += 1
         shutil.move(str(mp3_tmp), str(ruta_final))
         return ruta_final
+
+
+def _aplicar_tags_y_caratula(
+    mp3_tmp: Path,
+    info_final: dict | None,
+    *,
+    artist: str,
+    title: str,
+    genre: str,
+    incrustar_caratula: bool,
+) -> None:
+    """Descarga carátula opcional y escribe tags ID3v2.3 en ``mp3_tmp``."""
+    cover_bytes: bytes | None = None
+    cover_mime = "image/jpeg"
+    thumb_url = str((info_final or {}).get("thumbnail") or "")
+    if incrustar_caratula and thumb_url:
+        cover = descargar_caratula(thumb_url)
+        if cover is not None:
+            cover_bytes, cover_mime = cover
+    escribir_tags_mp3(
+        mp3_tmp,
+        artist=artist,
+        title=title,
+        genre=genre,
+        cover_bytes=cover_bytes,
+        cover_mime=cover_mime,
+    )
 
 
 def descargar_cancion(
@@ -601,10 +629,8 @@ def descargar_cancion(
 
     _check_cancel()
     destino = Path(carpeta_destino)
-    destino.mkdir(parents=True, exist_ok=True)
     genero_limpio = (genero or "").strip()
     carpeta_final = destino / nombre_seguro(genero_limpio, max_len=60) if genero_limpio else destino
-    carpeta_final.mkdir(parents=True, exist_ok=True)
 
     url_objetivo, titulo_sugerido, canal_fuente = _resolver_objetivo(
         texto, solo_oficiales, on_progress, on_source, _check_cancel
@@ -633,20 +659,13 @@ def descargar_cancion(
         artista, titulo_limpio = extraer_artista_titulo(titulo_raw, canal=canal_fuente, consulta=texto)
 
         if escribir_tags:
-            cover_bytes: bytes | None = None
-            cover_mime = "image/jpeg"
-            thumb_url = str((info_final or {}).get("thumbnail") or "")
-            if incrustar_caratula and thumb_url:
-                cover = descargar_caratula(thumb_url)
-                if cover is not None:
-                    cover_bytes, cover_mime = cover
-            escribir_tags_mp3(
+            _aplicar_tags_y_caratula(
                 mp3_tmp,
+                info_final,
                 artist=artista,
                 title=titulo_limpio,
                 genre=genero_limpio,
-                cover_bytes=cover_bytes,
-                cover_mime=cover_mime,
+                incrustar_caratula=incrustar_caratula,
             )
 
         ruta_final = _guardar_mp3_seguro(mp3_tmp, carpeta_final, nombre_seguro(titulo_limpio), file_lock)
