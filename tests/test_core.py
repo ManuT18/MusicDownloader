@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -208,6 +209,7 @@ class TestDownloaderSelection(unittest.TestCase):
         self.assertTrue(es_error_reintentable(TimeoutError("read timed out")))
         self.assertTrue(es_error_reintentable(ConnectionError("reset")))
         self.assertTrue(es_error_reintentable(RuntimeError("HTTP Error 429: Too Many Requests")))
+        self.assertTrue(es_error_reintentable(RuntimeError("HTTP Error 403: Forbidden")))
         self.assertTrue(es_error_reintentable(RuntimeError("IncompleteRead(0 bytes read)")))
 
         self.assertFalse(es_error_reintentable(downloader.CanceladoError("Cancelado")))
@@ -333,6 +335,24 @@ class TestQueueApi(unittest.TestCase):
 
             res_url = api.add_songs("https://youtu.be/retry000001")
             self.assertEqual((res_url["added"], res_url["already_downloaded"]), (0, 1))
+
+    def test_import_csv_bytes_for_drag_and_drop(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            api = app.Api(Path(td))
+            raw = "Artista;Canción\nCharly García;Demoliendo Hoteles\n".encode("cp1252")
+            b64 = base64.b64encode(raw).decode("ascii")
+
+            res = api.import_csv_bytes("drop.csv", b64)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["added"], 1)
+            self.assertEqual(res["filename"], "drop.csv")
+            self.assertEqual(api.get_state()["items"][0]["query"], "Charly García - Demoliendo Hoteles")
+
+            bad_ext = api.import_csv_bytes("foto.png", b64)
+            self.assertFalse(bad_ext["ok"])
+
+            bad_b64 = api.import_csv_bytes("drop.csv", "%%%no-es-base64%%%")
+            self.assertFalse(bad_b64["ok"])
 
     def test_cancel_interrupts_retry_backoff_immediately(self) -> None:
         with tempfile.TemporaryDirectory() as td:

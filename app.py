@@ -4,6 +4,8 @@
  
 from __future__ import annotations
 
+import base64
+import binascii
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from enum import StrEnum
 import json
@@ -16,7 +18,7 @@ import uuid
 
 import webview
 
-from csv_import import parsear_csv
+from csv_import import parsear_csv, parsear_csv_bytes
 from downloader import (
     CanceladoError,
     YaDescargadaError,
@@ -34,6 +36,7 @@ MAX_HILOS_RED = 4
 MAX_HILOS_FFMPEG = 2
 MAX_REINTENTOS = 2
 RETRY_DELAYS = (2.0, 5.0)
+MAX_CSV_BYTES = 10 * 1024 * 1024
 _VALID_THEMES = frozenset({"light", "dark", ""})
 _THEME_BG = {"light": "#e5e7ec", "dark": "#101216"}
 PREFS_FILENAME = ".prefs.json"
@@ -270,6 +273,23 @@ class Api:
             return {"ok": False, "error": "Escribí o pegá al menos una canción."}
         return self._add_queries(lines, source="manual")
 
+    def _agregar_resultado_csv(self, parsed: dict) -> dict:
+        if not parsed["queries"]:
+            return {
+                "ok": False,
+                "error": f"No se encontraron canciones en {parsed['filename']}.",
+            }
+        res = self._add_queries(parsed["queries"], source="csv")
+        res.update(
+            {
+                "filename": parsed["filename"],
+                "format": parsed["format"],
+                "total_rows": parsed["total_rows"],
+                "skipped_empty": parsed["skipped_empty"],
+            }
+        )
+        return res
+
     def import_csv(self, csv_path: str | None = None) -> dict:
         """Abre un selector de archivo CSV (o lee ``csv_path``) y agrega sus canciones."""
         ruta_csv = csv_path
@@ -294,23 +314,24 @@ class Api:
             parsed = parsear_csv(ruta_csv)
         except Exception as exc:
             return {"ok": False, "error": f"No se pudo leer el CSV: {exc}"}
+        return self._agregar_resultado_csv(parsed)
 
-        if not parsed["queries"]:
-            return {
-                "ok": False,
-                "error": f"No se encontraron canciones en {parsed['filename']}.",
-            }
-
-        res = self._add_queries(parsed["queries"], source="csv")
-        res.update(
-            {
-                "filename": parsed["filename"],
-                "format": parsed["format"],
-                "total_rows": parsed["total_rows"],
-                "skipped_empty": parsed["skipped_empty"],
-            }
-        )
-        return res
+    def import_csv_bytes(self, filename: str, content_b64: str) -> dict:
+        """Importa un CSV recibido por drag & drop como base64."""
+        nombre = Path(str(filename or "")).name or "archivo.csv"
+        if not nombre.lower().endswith(".csv"):
+            return {"ok": False, "error": "Solo se admiten archivos .csv."}
+        try:
+            raw = base64.b64decode(content_b64 or "", validate=True)
+        except (binascii.Error, ValueError):
+            return {"ok": False, "error": "No se pudo leer el contenido del archivo CSV."}
+        if len(raw) > MAX_CSV_BYTES:
+            return {"ok": False, "error": "El archivo CSV supera el límite de 10 MB."}
+        try:
+            parsed = parsear_csv_bytes(raw, nombre)
+        except Exception as exc:
+            return {"ok": False, "error": f"No se pudo leer el CSV: {exc}"}
+        return self._agregar_resultado_csv(parsed)
 
     def remove_song(self, item_id: str) -> dict:
         """Elimina un tema de la cola si no se está descargando."""

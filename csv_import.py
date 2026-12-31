@@ -74,8 +74,7 @@ def _es_url_descargable(value: str) -> bool:
     return any(host in texto for host in _DOWNLOADABLE_HOSTS)
 
 
-def _leer_texto_csv(ruta: Path) -> str:
-    raw = ruta.read_bytes()
+def _decodificar_bytes_csv(raw: bytes) -> str:
     for enc in _ENCODINGS:
         try:
             return raw.decode(enc)
@@ -205,28 +204,17 @@ def _extraer_sin_encabezado(filas: list[list[str]]) -> tuple[list[str], int, int
     return queries, len(filas), skipped_empty, formato
 
 
-def parsear_csv(ruta_csv: str | Path) -> dict:
-    """Lee un CSV y devuelve las consultas de canciones encontradas.
-
-    Soporta:
-    - CSV exportados de Spotify / Exportify / TuneMyMusic / Soundiiz.
-    - Columnas en español o inglés (artista, título, canción, url, query, etc.).
-    - CSV simples sin encabezado (1 columna: canción/URL; 2 columnas: artista, canción).
-    - Separadores ``,``, ``;`` o tabulación y codificaciones UTF-8 / BOM / CP1252.
-    """
-    ruta = Path(ruta_csv)
-    if not ruta.exists() or not ruta.is_file():
-        raise FileNotFoundError(f"No se encontró el archivo CSV: {ruta}")
-
-    texto = _leer_texto_csv(ruta)
+def parsear_csv_bytes(raw: bytes, filename: str = "archivo.csv", *, path: str = "") -> dict:
+    """Parsea bytes crudos de un CSV detectando codificación y separador."""
+    texto = _decodificar_bytes_csv(raw)
     delimitador = _detectar_delimitador(texto)
     reader = csv.reader(texto.splitlines(), delimiter=delimitador)
     filas = [fila for fila in reader if any(celda.strip() for celda in fila)]
 
     if not filas:
         return {
-            "path": str(ruta),
-            "filename": ruta.name,
+            "path": path,
+            "filename": filename,
             "queries": [],
             "total_rows": 0,
             "skipped_empty": 0,
@@ -239,10 +227,26 @@ def parsear_csv(ruta_csv: str | Path) -> dict:
         queries, total_rows, skipped_empty, formato = _extraer_sin_encabezado(filas)
 
     return {
-        "path": str(ruta),
-        "filename": ruta.name,
+        "path": path,
+        "filename": filename,
         "queries": queries,
         "total_rows": total_rows,
         "skipped_empty": skipped_empty,
         "format": formato,
     }
+
+
+def parsear_csv(ruta_csv: str | Path) -> dict:
+    """Lee un archivo CSV del disco y devuelve las consultas de canciones encontradas.
+
+    Soporta:
+    - CSV exportados de Spotify / Exportify / TuneMyMusic / Soundiiz.
+    - Columnas en español o inglés (artista, título, canción, url, query, etc.).
+    - CSV simples sin encabezado (1 columna: canción/URL; 2 columnas: artista, canción).
+    - Separadores ``,``, ``;`` o tabulación y codificaciones UTF-8 / BOM / CP1252.
+    """
+    ruta = Path(ruta_csv)
+    if not ruta.exists() or not ruta.is_file():
+        raise FileNotFoundError(f"No se encontró el archivo CSV: {ruta}")
+
+    return parsear_csv_bytes(ruta.read_bytes(), ruta.name, path=str(ruta))

@@ -70,6 +70,7 @@ _RETRYABLE_PATTERNS = (
     "connection",
     "temporarily unavailable",
     "temporary failure",
+    "http error 403",
     "http error 429",
     "http error 500",
     "http error 502",
