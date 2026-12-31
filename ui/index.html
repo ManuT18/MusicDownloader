@@ -385,11 +385,16 @@
       outline: none;
     }
 
-    .genre-input {
-      width: 150px;
-      height: 40px;
+    .genre-combo {
+      position: relative;
+      width: 174px;
       flex-shrink: 0;
-      padding: 0 11px;
+    }
+
+    .genre-input {
+      width: 100%;
+      height: 40px;
+      padding: 0 30px 0 11px;
       border-radius: var(--radius-control);
       border: 1px solid var(--border);
       background: var(--panel);
@@ -398,6 +403,76 @@
       font-size: 0.78rem;
       outline: none;
       transition: border-color 0.14s ease;
+    }
+
+    .genre-toggle {
+      position: absolute;
+      top: 1px;
+      right: 1px;
+      bottom: 1px;
+      width: 28px;
+      padding: 0;
+      border: none;
+      border-radius: 0 calc(var(--radius-control) - 1px) calc(var(--radius-control) - 1px) 0;
+      background: transparent;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: none;
+    }
+
+    .genre-toggle:hover { color: var(--text); background: var(--hover); }
+    .genre-toggle svg { transition: transform 0.14s ease; }
+    .genre-combo.open .genre-toggle svg { transform: rotate(180deg); }
+
+    .genre-menu {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      right: 0;
+      min-width: 210px;
+      max-height: 240px;
+      overflow-y: auto;
+      z-index: 60;
+      padding: 4px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .genre-option {
+      width: 100%;
+      text-align: left;
+      padding: 7px 10px;
+      border: none;
+      border-radius: calc(var(--radius-control) - 2px);
+      background: transparent;
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      cursor: pointer;
+      display: block;
+    }
+
+    .genre-option:hover,
+    .genre-option.active {
+      background: var(--hover);
+      color: var(--text);
+    }
+
+    .genre-option.selected {
+      color: var(--signal);
+      font-weight: 700;
+    }
+
+    .genre-empty {
+      padding: 8px 10px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
     }
 
     .btn-add {
@@ -805,8 +880,9 @@
         align-items: stretch;
       }
 
-      .genre-input,
+      .genre-combo,
       .btn-add { width: 100%; }
+      .genre-menu { min-width: 0; }
 
       .hint-key { display: none; }
     }
@@ -1470,15 +1546,33 @@
             autofocus
           ></textarea>
           <label class="sr-only" for="genre-input">Género opcional</label>
-          <input
-            id="genre-input"
-            class="genre-input"
-            type="text"
-            list="genre-list"
-            maxlength="60"
-            placeholder="GÉNERO (AUTO)"
-            title="Dejalo vacío para detectar el género automáticamente desde tu biblioteca o metadata"
-          >
+          <div id="genre-combo" class="genre-combo">
+            <input
+              id="genre-input"
+              class="genre-input"
+              type="text"
+              autocomplete="off"
+              maxlength="60"
+              placeholder="GÉNERO (AUTO)"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="genre-menu"
+              title="Clic para abrir/cerrar géneros. Dejalo vacío para detectar automáticamente."
+            >
+            <button
+              id="btn-genre-toggle"
+              class="genre-toggle"
+              type="button"
+              tabindex="-1"
+              aria-label="Mostrar u ocultar géneros"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <div id="genre-menu" class="genre-menu hidden" role="listbox" aria-label="Géneros disponibles"></div>
+          </div>
           <button id="btn-add" class="btn-add" type="submit">+ AGREGAR</button>
         </div>
         <div class="deck-meta">
@@ -2245,6 +2339,145 @@
     }
 
     const genreList = document.getElementById("genre-list");
+    const genreCombo = document.getElementById("genre-combo");
+    const genreMenu = document.getElementById("genre-menu");
+    const btnGenreToggle = document.getElementById("btn-genre-toggle");
+    let availableGenres = [];
+    let genreMenuOpen = false;
+    let genreActiveIndex = -1;
+
+    function normalizeGenreFilter(text) {
+      return String(text || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+    }
+
+    function getFilteredGenres() {
+      const q = normalizeGenreFilter(genreInput.value);
+      if (!q) return availableGenres;
+      return availableGenres.filter((g) => normalizeGenreFilter(g).includes(q));
+    }
+
+    function closeGenreMenu() {
+      genreMenuOpen = false;
+      genreActiveIndex = -1;
+      genreMenu.classList.add("hidden");
+      genreCombo.classList.remove("open");
+      genreInput.setAttribute("aria-expanded", "false");
+    }
+
+    function renderGenreMenu() {
+      const items = getFilteredGenres();
+      const currentNorm = normalizeGenreFilter(genreInput.value);
+      genreMenu.innerHTML = "";
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "genre-empty";
+        empty.textContent = "Género nuevo (Enter o + Agregar)";
+        genreMenu.append(empty);
+        genreActiveIndex = -1;
+        return;
+      }
+      if (genreActiveIndex >= items.length) genreActiveIndex = 0;
+      items.forEach((g, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "genre-option";
+        if (normalizeGenreFilter(g) === currentNorm) btn.classList.add("selected");
+        if (idx === genreActiveIndex) btn.classList.add("active");
+        btn.setAttribute("role", "option");
+        btn.setAttribute("aria-selected", String(normalizeGenreFilter(g) === currentNorm));
+        btn.textContent = g;
+        btn.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          genreInput.value = g;
+          closeGenreMenu();
+        });
+        genreMenu.append(btn);
+      });
+    }
+
+    function openGenreMenu() {
+      genreMenuOpen = true;
+      genreActiveIndex = -1;
+      renderGenreMenu();
+      genreMenu.classList.remove("hidden");
+      genreCombo.classList.add("open");
+      genreInput.setAttribute("aria-expanded", "true");
+    }
+
+    function toggleGenreMenu() {
+      if (genreMenuOpen) closeGenreMenu();
+      else openGenreMenu();
+    }
+
+    genreInput.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleGenreMenu();
+    });
+
+    btnGenreToggle.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+    });
+
+    btnGenreToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      genreInput.focus();
+      toggleGenreMenu();
+    });
+
+    genreInput.addEventListener("input", () => {
+      if (!genreMenuOpen) openGenreMenu();
+      else {
+        genreActiveIndex = -1;
+        renderGenreMenu();
+      }
+    });
+
+    genreInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && genreMenuOpen) {
+        e.preventDefault();
+        closeGenreMenu();
+        return;
+      }
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (!genreMenuOpen) openGenreMenu();
+        const items = getFilteredGenres();
+        if (items.length) {
+          genreActiveIndex = (genreActiveIndex + 1) % items.length;
+          renderGenreMenu();
+        }
+        return;
+      }
+      if (e.key === "ArrowUp" && genreMenuOpen) {
+        e.preventDefault();
+        const items = getFilteredGenres();
+        if (items.length) {
+          genreActiveIndex = (genreActiveIndex - 1 + items.length) % items.length;
+          renderGenreMenu();
+        }
+        return;
+      }
+      if (e.key === "Enter" && genreMenuOpen && genreActiveIndex >= 0) {
+        const items = getFilteredGenres();
+        if (items[genreActiveIndex]) {
+          e.preventDefault();
+          genreInput.value = items[genreActiveIndex];
+          closeGenreMenu();
+        }
+      }
+    });
+
+    genreInput.addEventListener("blur", () => {
+      if (genreMenuOpen) closeGenreMenu();
+    });
+
+    document.addEventListener("click", (e) => {
+      if (genreMenuOpen && !genreCombo.contains(e.target)) closeGenreMenu();
+    });
 
     async function refreshGenres() {
       const api = getApi();
@@ -2252,12 +2485,14 @@
       try {
         const genres = await api.get_genres();
         if (!Array.isArray(genres)) return;
+        availableGenres = genres;
         genreList.innerHTML = "";
         for (const g of genres) {
           const opt = document.createElement("option");
           opt.value = g;
           genreList.append(opt);
         }
+        if (genreMenuOpen) renderGenreMenu();
       } catch (_) {}
     }
 
