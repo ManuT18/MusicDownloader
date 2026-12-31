@@ -481,13 +481,18 @@
     .empty-state {
       height: 100%;
       min-height: 140px;
-      display: grid;
-      place-items: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       text-align: center;
       padding: 24px;
       color: var(--muted);
       font-size: 0.86rem;
-      line-height: 1.55;
+      line-height: 1.6;
+    }
+
+    .empty-state p {
+      margin: 0;
     }
 
     .queue-row {
@@ -926,8 +931,7 @@
       </div>
       <div class="queue-scroll">
         <div id="empty-state" class="empty-state">
-          Cola vacía.<br>
-          Pegá canciones arriba, apretá <strong>+ AGREGAR</strong> o soltá un <strong>.csv</strong>.
+          <p>Cola vacía.<br>Pegá canciones arriba, apretá <strong>+ AGREGAR</strong> o soltá un <strong>.csv</strong>.</p>
         </div>
         <div id="queue-list" class="hidden"></div>
       </div>
