@@ -1421,6 +1421,55 @@
       color: var(--muted);
     }
 
+    .queue-loading {
+      min-height: 160px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 24px;
+      text-align: center;
+    }
+
+    .queue-loading progress {
+      width: min(260px, 80%);
+    }
+
+    .queue-loading--compact {
+      height: auto;
+      min-height: 0;
+      flex-direction: row;
+      justify-content: space-between;
+      text-align: left;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+    }
+
+    .queue-loading--compact progress {
+      width: min(180px, 40%);
+      flex-shrink: 0;
+    }
+
+    .queue-loading-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    @media (max-width: 600px) {
+      .queue-loading--compact {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+      }
+      .queue-loading--compact progress { width: 100%; }
+    }
+
     @media (max-width: 600px) {
       .lib-folder-row {
         grid-template-columns: 24px 1fr 18px;
@@ -1595,6 +1644,13 @@
           <span aria-hidden="true"></span>
         </div>
         <div class="queue-scroll">
+          <div id="queue-loading" class="queue-loading hidden" role="status" aria-live="polite">
+            <div class="queue-loading-text">
+              <div id="queue-loading-title" class="lib-loading-title">AGREGANDO A LA COLA…</div>
+              <div id="queue-loading-sub" class="lib-loading-sub">Chequeando duplicados, tags y géneros…</div>
+            </div>
+            <progress max="100" aria-label="Cargando elementos en la cola"></progress>
+          </div>
           <div id="empty-state" class="empty-state">
             <p>Cola vacía.<br>Pegá canciones arriba, apretá <strong>+ AGREGAR</strong> o soltá un <strong>.csv</strong>.</p>
           </div>
@@ -1907,10 +1963,26 @@
       }
     }
 
+    const queueLoadingEl = document.getElementById("queue-loading");
+    const queueLoadingTitle = document.getElementById("queue-loading-title");
+    const queueLoadingSub = document.getElementById("queue-loading-sub");
+    let queueLoadingActive = false;
+
+    function setQueueLoading(active, title = "AGREGANDO A LA COLA…", sub = "Chequeando duplicados, tags y géneros…") {
+      queueLoadingActive = Boolean(active);
+      if (title) queueLoadingTitle.textContent = title;
+      if (sub) queueLoadingSub.textContent = sub;
+      const hasItems = (state.items || []).length > 0;
+      queueLoadingEl.classList.toggle("hidden", !queueLoadingActive);
+      queueLoadingEl.classList.toggle("queue-loading--compact", hasItems);
+      emptyState.classList.toggle("hidden", hasItems || queueLoadingActive);
+    }
+
     function renderSnapshot() {
       const items = state.items || [];
       const hasItems = items.length > 0;
-      emptyState.classList.toggle("hidden", hasItems);
+      queueLoadingEl.classList.toggle("queue-loading--compact", hasItems);
+      emptyState.classList.toggle("hidden", hasItems || queueLoadingActive);
       queueList.classList.toggle("hidden", !hasItems);
 
       const activeIds = new Set(items.map((it) => it.id));
@@ -2048,11 +2120,20 @@
         showNotice("La app de escritorio no está conectada.");
         return;
       }
-      const mayExpandPlaylist = /\/playlist|\/sets\/|\/album\/|open\.spotify\.com|deezer\.com/i.test(raw);
+      const playlistLines = raw
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => /\/playlist|\/sets\/|\/album\/|open\.spotify\.com|deezer\.com/i.test(l));
+      const mayExpandPlaylist = playlistLines.length > 0;
       btnAdd.disabled = true;
-      if (mayExpandPlaylist) {
-        showNotice("Leyendo playlist…");
-      }
+      btnAdd.textContent = mayExpandPlaylist ? "LEYENDO…" : "AGREGANDO…";
+      const loadTitle = playlistLines.length > 1
+        ? `LEYENDO PLAYLISTS (${playlistLines.length})…`
+        : mayExpandPlaylist
+          ? "LEYENDO PLAYLIST…"
+          : "AGREGANDO A LA COLA…";
+      setQueueLoading(true, loadTitle, "Chequeando duplicados, tags y géneros…");
+      showNotice(loadTitle);
       try {
         const res = await api.add_songs(raw, genreInput.value.trim());
         if (res && res.ok) {
@@ -2063,7 +2144,9 @@
           showNotice(res.error);
         }
       } finally {
+        setQueueLoading(false);
         btnAdd.disabled = false;
+        btnAdd.textContent = "+ AGREGAR";
       }
     });
 
@@ -2074,11 +2157,14 @@
         return;
       }
       btnCsv.disabled = true;
+      setQueueLoading(true, "IMPORTANDO CSV…", "Leyendo filas, duplicados y géneros…");
+      showNotice("Importando CSV…");
       try {
         const res = await api.import_csv();
         if (res && res.ok) showNotice(formatAddSummary(res));
         else if (res && res.error) showNotice(res.error);
       } finally {
+        setQueueLoading(false);
         btnCsv.disabled = false;
       }
     });
@@ -2165,11 +2251,15 @@
       try {
         const buffer = await csvFile.arrayBuffer();
         switchTab("queue");
+        setQueueLoading(true, `IMPORTANDO ${csvFile.name.toUpperCase()}…`, "Leyendo filas, duplicados y géneros…");
+        showNotice(`Importando ${csvFile.name}…`);
         const res = await api.import_csv_bytes(csvFile.name, arrayBufferToBase64(buffer));
         if (res && res.ok) showNotice(formatAddSummary(res));
         else if (res && res.error) showNotice(res.error);
       } catch (_) {
         showNotice(`No se pudo leer ${csvFile.name}.`);
+      } finally {
+        setQueueLoading(false);
       }
     });
 
