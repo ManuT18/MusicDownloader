@@ -26,6 +26,7 @@ from downloader import (
     es_error_reintentable,
 )
 from export_rekordbox import exportar_rekordbox
+from genre_detect import construir_indice_artistas, detectar_genero, listar_generos
 from history import HistorialDescargas, clave_consulta, clave_url
 from library import cambiar_genero_archivos, eliminar_archivos, escanear_biblioteca
 from playlist_import import es_url_expandible, resolver_url_playlist
@@ -168,6 +169,8 @@ class Api:
         self._file_lock = threading.Lock()
         self._dedup_lock = threading.Lock()
         self._active_url_keys: set[str] = set()
+        self._artist_index: dict[str, str] | None = None
+        self._artist_index_dir: Path | None = None
         self._ffmpeg_semaphore = threading.Semaphore(self.max_hilos_ffmpeg)
         self._items: dict[str, dict] = {}
         self._order: list[str] = []
@@ -232,6 +235,21 @@ class Api:
         """Devuelve el estado actual de la cola."""
         return self._snapshot()
 
+    def _invalidate_artist_index(self) -> None:
+        self._artist_index = None
+        self._artist_index_dir = None
+
+    def _get_artist_index(self) -> dict[str, str]:
+        with self._file_lock:
+            if self._artist_index is None or self._artist_index_dir != self.output_dir:
+                self._artist_index = construir_indice_artistas(self.output_dir)
+                self._artist_index_dir = self.output_dir
+            return dict(self._artist_index)
+
+    def get_genres(self) -> list[str]:
+        """Devuelve las carpetas de género disponibles (o los 14 géneros por defecto)."""
+        return listar_generos(self.output_dir)
+
     def _deduplicar_entradas(
         self,
         entries: list[dict],
@@ -241,10 +259,20 @@ class Api:
         new_items: list[tuple[str, dict]] = []
         duplicates = 0
         already_downloaded = 0
+        necesita_auto = any(not str(e.get("genre") or "").strip() for e in entries)
+        artist_index = self._get_artist_index() if necesita_auto else {}
+        generos_existentes = listar_generos(self.output_dir) if necesita_auto else []
 
         for entry in entries:
             query = str(entry.get("query") or "").strip()
             genre = str(entry.get("genre") or "").strip()
+            genre_manual = bool(genre)
+            if not genre:
+                genre = detectar_genero(
+                    query=query,
+                    indice_artistas=artist_index,
+                    generos_existentes=generos_existentes,
+                )
             key = clave_consulta(query) if query else ""
             if not key or key == "q:":
                 continue
@@ -262,6 +290,7 @@ class Api:
                         "id": uuid.uuid4().hex[:10],
                         "query": query,
                         "genre": genre,
+                        "genre_manual": genre_manual,
                         "state": ItemState.PENDING,
                         "status": "En espera",
                         "progress": 0,
@@ -354,6 +383,7 @@ class Api:
             if item["state"] not in _RUNNABLE_STATES:
                 return {"ok": False, "error": "Solo podés cambiar el género antes de descargar."}
             item["genre"] = clean_genre
+            item["genre_manual"] = True
             copy_item = dict(item)
         self._emit_event({"type": "item", "item": copy_item})
         return {"ok": True, "genre": clean_genre}
@@ -481,6 +511,22 @@ class Api:
             dup, claimed_url_key = self._claim_url_key(query, url, title)
             return dup
 
+        def _resolve_genre(artist: str, title: str, ext_tags: list[str]) -> str:
+            detectado = detectar_genero(
+                artist=artist,
+                title=title,
+                query=query,
+                tags_externos=ext_tags,
+                indice_artistas=self._get_artist_index(),
+                generos_existentes=listar_generos(self.output_dir),
+            )
+            if detectado:
+                self._update_item(item_id, genre=detectado)
+            return detectado
+
+        with self._lock:
+            genre_manual = bool(self._items.get(item_id, {}).get("genre_manual"))
+
         try:
             audio_format, audio_quality = self._get_audio_combo()
             ruta = descargar_cancion(
@@ -497,6 +543,7 @@ class Api:
                 file_lock=self._file_lock,
                 check_duplicate=_check_duplicate,
                 on_metadata=meta_box.update,
+                resolve_genre=None if (genre or genre_manual) else _resolve_genre,
             )
             rel_name = str(meta_box.get("filename") or ruta.name)
             self.history.registrar(
@@ -651,6 +698,7 @@ class Api:
     def scan_library(self) -> dict:
         """Escanea la carpeta de descargas y devuelve pistas, corruptas y duplicados."""
         try:
+            self._invalidate_artist_index()
             data = escanear_biblioteca(self.output_dir)
             return {"ok": True, **data}
         except Exception as exc:
@@ -661,13 +709,15 @@ class Api:
         if not isinstance(paths, list) or not paths:
             return {"ok": False, "error": "Seleccioná al menos una canción."}
         try:
-            return cambiar_genero_archivos(
+            res = cambiar_genero_archivos(
                 self.output_dir,
                 [str(p) for p in paths],
                 str(genre or ""),
                 history=self.history,
                 file_lock=self._file_lock,
             )
+            self._invalidate_artist_index()
+            return res
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
@@ -676,12 +726,14 @@ class Api:
         if not isinstance(paths, list) or not paths:
             return {"ok": False, "error": "Seleccioná al menos una canción."}
         try:
-            return eliminar_archivos(
+            res = eliminar_archivos(
                 self.output_dir,
                 [str(p) for p in paths],
                 history=self.history,
                 file_lock=self._file_lock,
             )
+            self._invalidate_artist_index()
+            return res
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
@@ -726,6 +778,8 @@ class Api:
         with self._file_lock:
             self.output_dir = resolved
             self.history = HistorialDescargas(self.output_dir)
+            self._artist_index = None
+            self._artist_index_dir = None
             prefs = self._read_prefs()
             prefs["output_dir"] = str(self.output_dir)
             self._write_prefs(prefs)

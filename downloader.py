@@ -666,6 +666,7 @@ def descargar_cancion(
     escribir_tags: bool = True,
     incrustar_caratula: bool = True,
     formato: str = "mp3",
+    resolve_genre: Callable[[str, str, list[str]], str] | None = None,
 ) -> Path:
     """Busca (si no es URL) y descarga 1 sola canción en MP3.
 
@@ -720,6 +721,19 @@ def descargar_cancion(
 
         titulo_raw = titulo_sugerido or str((info_final or {}).get("title") or "cancion")
         artista, titulo_limpio = extraer_artista_titulo(titulo_raw, canal=canal_fuente, consulta=texto)
+
+        if not genero_limpio and resolve_genre is not None:
+            ext_tags: list[str] = []
+            for key in ("genres", "genre", "categories", "tags"):
+                val = (info_final or {}).get(key)
+                if isinstance(val, (list, tuple)):
+                    ext_tags.extend(str(v) for v in val if v)
+                elif val:
+                    ext_tags.append(str(val))
+            detectado = str(resolve_genre(artista, titulo_limpio, ext_tags) or "").strip()
+            if detectado:
+                genero_limpio = detectado
+                carpeta_final = destino / nombre_seguro(genero_limpio, max_len=60)
 
         if escribir_tags:
             _aplicar_tags_y_caratula(
