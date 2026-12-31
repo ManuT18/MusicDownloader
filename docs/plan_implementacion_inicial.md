@@ -69,7 +69,10 @@ flowchart LR
 ### Paso 6 — Pestaña simple de "Mi Música" + rekordbox
 - Recién acá aparece una segunda pestaña/vista (sin recargar):
   - Escanear la carpeta de descargas.
-  - Detectar **corruptas** (< 100 KB / sin duración) y **duplicados**.
+  - Detectar **corruptas** (< 100 KB / sin duración) y **duplicados** en 3 niveles:
+    - **SHA-256**: copias bit-a-bit idénticas (mismo archivo duplicado o renombrado).
+    - **Metadatos sin deps extra (recomendado)**: `artista + título` normalizados + duración similar (`±3s`).
+    - **Opcional — huella acústica (`Chromaprint` / `fpcalc`)**: reconoce la misma canción por audio real aunque cambie canal o bitrate.
   - Cambiar género o limpiar tags de varias canciones juntas y ordenar en carpetas.
   - Exportar a **rekordbox** (`.m3u8` por género o `XML`).
 - **Qué probás:** ordenar toda tu carpeta actual y abrir las playlists directamente en rekordbox.
