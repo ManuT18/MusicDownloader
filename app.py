@@ -1,6 +1,6 @@
 # Copyright (C) 2026 ManuT18
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Paso 4: importar CSV, evitar repetidos y reintento automático."""
+"""MusicDownloader: aplicación de escritorio con pywebview."""
  
 from __future__ import annotations
 
@@ -29,14 +29,22 @@ from export_rekordbox import exportar_rekordbox
 from history import HistorialDescargas, clave_consulta, clave_url
 from library import cambiar_genero_archivos, eliminar_archivos, escanear_biblioteca
 from playlist_import import es_url_expandible, resolver_url_playlist
+from system_tools import (
+    AUDIO_PRESETS,
+    detectar_entorno,
+    detectar_hilos_optimos,
+    instalar_herramienta,
+    validar_formato_calidad,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 UI_FILE = BASE_DIR / "ui" / "index.html"
 ICON_FILE = BASE_DIR / "assets" / "icon.ico"
 DEFAULT_OUTPUT_DIR = BASE_DIR / "descargas"
 
-MAX_HILOS_RED = 4
-MAX_HILOS_FFMPEG = 2
+MAX_HILOS_RED, MAX_HILOS_FFMPEG = detectar_hilos_optimos()
+DEFAULT_AUDIO_FORMAT = "mp3"
+DEFAULT_AUDIO_QUALITY = "320"
 MAX_REINTENTOS = 2
 RETRY_DELAYS = (2.0, 5.0)
 MAX_CSV_BYTES = 10 * 1024 * 1024
@@ -140,15 +148,16 @@ class Api:
         *,
         prefs_path: Path | None = None,
         default_output_dir: Path | None = None,
-        max_hilos_red: int = MAX_HILOS_RED,
-        max_hilos_ffmpeg: int = MAX_HILOS_FFMPEG,
+        max_hilos_red: int | None = None,
+        max_hilos_ffmpeg: int | None = None,
         max_reintentos: int = MAX_REINTENTOS,
         retry_delays: tuple[float, ...] = RETRY_DELAYS,
     ) -> None:
+        auto_red, auto_ffmpeg = detectar_hilos_optimos()
         self.output_dir = Path(output_dir)
         self._default_output_dir = Path(default_output_dir) if default_output_dir is not None else self.output_dir
-        self.max_hilos_red = max(1, max_hilos_red)
-        self.max_hilos_ffmpeg = max(1, max_hilos_ffmpeg)
+        self.max_hilos_red = max(1, max_hilos_red if max_hilos_red is not None else auto_red)
+        self.max_hilos_ffmpeg = max(1, max_hilos_ffmpeg if max_hilos_ffmpeg is not None else auto_ffmpeg)
         self.max_reintentos = max(0, max_reintentos)
         self.retry_delays = retry_delays or (1.0,)
         self.history = HistorialDescargas(self.output_dir)
@@ -468,10 +477,12 @@ class Api:
             return dup
 
         try:
+            audio_format, audio_quality = self._get_audio_combo()
             ruta = descargar_cancion(
                 query,
                 carpeta_destino=self.output_dir,
-                calidad_mp3="320",
+                calidad_mp3=audio_quality,
+                formato=audio_format,
                 solo_oficiales=official_only,
                 genero=genre,
                 on_progress=_on_progress,
@@ -736,6 +747,65 @@ class Api:
     def reset_output_dir(self) -> dict:
         """Restablece la carpeta destino a la carpeta por defecto (``descargas/``)."""
         return self.set_output_dir(str(self._default_output_dir))
+
+    def _get_audio_combo(self) -> tuple[str, str]:
+        prefs = self._read_prefs()
+        fmt = str(prefs.get("audio_format") or DEFAULT_AUDIO_FORMAT).strip().lower()
+        qual = str(prefs.get("audio_quality") or DEFAULT_AUDIO_QUALITY).strip().lower()
+        if validar_formato_calidad(fmt, qual):
+            return fmt, qual
+        return DEFAULT_AUDIO_FORMAT, DEFAULT_AUDIO_QUALITY
+
+    def get_settings(self) -> dict:
+        """Devuelve todas las preferencias persistidas, hilos óptimos y presets."""
+        prefs = self._read_prefs()
+        fmt, qual = self._get_audio_combo()
+        official = prefs.get("official_only")
+        official_bool = True if official is None else bool(official)
+        return {
+            "output_dir": str(self.output_dir),
+            "theme": self.get_theme(),
+            "audio_format": fmt,
+            "audio_quality": qual,
+            "official_only": official_bool,
+            "max_hilos_red": self.max_hilos_red,
+            "max_hilos_ffmpeg": self.max_hilos_ffmpeg,
+            "cpu_count": os.cpu_count() or 1,
+            "presets": list(AUDIO_PRESETS),
+        }
+
+    def set_audio_format(self, audio_format: str, audio_quality: str) -> dict:
+        """Guarda el formato y calidad de salida si pertenece a los presets válidos."""
+        fmt = str(audio_format or "").strip().lower()
+        qual = str(audio_quality or "").strip().lower()
+        if not validar_formato_calidad(fmt, qual):
+            return {"ok": False, "error": "Combinación de formato y calidad no válida."}
+        with self._file_lock:
+            prefs = self._read_prefs()
+            prefs["audio_format"] = fmt
+            prefs["audio_quality"] = qual
+            self._write_prefs(prefs)
+        return {"ok": True, "audio_format": fmt, "audio_quality": qual}
+
+    def set_official_only(self, enabled: bool) -> dict:
+        """Guarda la preferencia 'Solo versiones oficiales' en disco."""
+        val = bool(enabled)
+        with self._file_lock:
+            prefs = self._read_prefs()
+            prefs["official_only"] = val
+            self._write_prefs(prefs)
+        return {"ok": True, "official_only": val}
+
+    def get_system_env(self) -> dict:
+        """Comprueba si ``ffmpeg``, ``deno`` y ``node`` están instalados."""
+        try:
+            return {"ok": True, **detectar_entorno()}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def install_tool(self, tool_id: str) -> dict:
+        """Instala ``ffmpeg``, ``deno`` o ``node`` mediante ``winget`` (lista fija)."""
+        return instalar_herramienta(tool_id)
 
     def get_theme(self) -> str:
         """Devuelve el tema guardado: ``'light'``, ``'dark'`` o ``''`` (según el sistema)."""

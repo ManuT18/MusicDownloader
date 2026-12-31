@@ -11,7 +11,7 @@ Aplicación de escritorio para descargar y organizar música (MP3 320 kbps por d
 - [x] **Paso 4:** Importar CSV (botón + drag & drop), evitar repetidos y reintento automático (incluye `HTTP 403`).
 - [x] **Paso 5:** Tags limpios ID3v2.3 (`Artist`, `Title`, `Genre`), carátula, nombre de archivo solo título y subcarpetas por género.
 - [x] **Paso 6:** Mi Música, detección de duplicados (SHA-256, metadatos ±3s, huella acústica opcional), playlists externas (YouTube / YT Music / SoundCloud / Bandcamp / Deezer / Spotify público) y exportación a rekordbox (`.m3u8` + `XML`).
-- [ ] **Paso 7:** Ajustes mínimos (carpeta, calidad, hilos, chequeo `ffmpeg`/`deno`). *(Ya hechos: tema claro/oscuro persistente, estética Mix B Editorial + Cabina Analógica, icono y responsive.)*
+- [x] **Paso 7:** Ajustes mínimos (carpeta destino, formato/calidad desplegable, hilos auto-detectados, preferencia de oficiales, chequeo e instalación con 1 click de `ffmpeg`/`deno`/`node`, tema claro/oscuro persistente, estética Mix B e icono).
 - [ ] **Paso 8:** `.exe` y GitHub Actions. *(Ya hechos: tests base `unittest`.)*
 
 ## Cómo probarlo

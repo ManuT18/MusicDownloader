@@ -772,7 +772,7 @@
 
     @media (max-width: 600px) {
       .shell { padding: 10px; gap: 10px; }
-      .chip-stat { display: none; }
+      header .chip-stat { display: none; }
       .queue-head { display: none; }
 
       .queue-row {
@@ -1142,8 +1142,71 @@
       color: var(--signal);
     }
 
+    .settings-divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 2px 0;
+    }
+
+    .settings-select {
+      height: 34px;
+      padding: 0 10px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border);
+      background: var(--input-bg);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      outline: none;
+      min-width: 190px;
+    }
+
+    .settings-select:focus {
+      border-color: var(--signal);
+      box-shadow: 0 0 0 1px var(--signal);
+    }
+
+    .tools-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 auto;
+    }
+
+    .tool-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border);
+      background: var(--panel);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+    }
+
+    .tool-state { font-weight: 700; }
+    .tool-state--ok { color: var(--gold); }
+    .tool-state--missing { color: var(--error); }
+
+    .btn-install-tool {
+      padding: 3px 8px;
+      font-size: 0.68rem;
+      background: var(--signal);
+      border-color: var(--signal);
+      color: var(--cta-text);
+    }
+
+    .btn-install-tool:hover:not(:disabled) {
+      background: var(--signal-hover);
+      border-color: var(--signal-hover);
+    }
+
     @media (max-width: 480px) {
       .folder-row button { flex: 1 1 auto; }
+      .settings-select { width: 100%; min-width: 0; }
+      .folder-panel .chip-stat { width: 100%; justify-content: center; }
     }
 
     /* Explorador de subcarpetas en Mi Música */
@@ -1329,7 +1392,7 @@
         </div>
         <div>
           <h1 class="brand-title">MusicDownloader</h1>
-          <p class="brand-meta">MP3 · 320 KBPS · ID3V2.3</p>
+          <p id="brand-meta" class="brand-meta">MP3 · 320 KBPS · ID3V2.3</p>
         </div>
       </div>
 
@@ -1349,11 +1412,12 @@
           </svg>
           IMPORTAR CSV
         </button>
-        <button id="btn-folder-panel" class="btn-surface btn-folder-toggle" type="button" aria-expanded="false" aria-controls="folder-panel" title="Configurar carpeta destino">
+        <button id="btn-folder-panel" class="btn-surface btn-folder-toggle" type="button" aria-expanded="false" aria-controls="folder-panel" title="Ajustes de descarga, carpeta y herramientas">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
-          DESTINO
+          AJUSTES
         </button>
         <button id="btn-theme" class="btn-theme" type="button" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema claro/oscuro">
           <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1367,7 +1431,7 @@
       </div>
     </header>
 
-    <section id="folder-panel" class="folder-panel hidden" aria-label="Configurar carpeta destino">
+    <section id="folder-panel" class="folder-panel hidden" aria-label="Ajustes de la aplicación">
       <div class="folder-row">
         <span class="folder-label">CARPETA</span>
         <label class="sr-only" for="output-dir-input">Ruta de carpeta destino</label>
@@ -1377,8 +1441,21 @@
         <button id="btn-dir-reset" class="btn-muted" type="button">RESTABLECER</button>
         <button id="btn-dir-open" class="btn-surface" type="button">ABRIR</button>
       </div>
+      <hr class="settings-divider">
+      <div class="folder-row">
+        <span class="folder-label">FORMATO</span>
+        <label class="sr-only" for="format-select">Formato y calidad de audio</label>
+        <select id="format-select" class="settings-select">
+          <option value="mp3:320">MP3 · 320 kbps</option>
+        </select>
+        <span id="threads-chip" class="chip-stat">AUTO · — RED / — FFMPEG</span>
+      </div>
+      <div class="folder-row">
+        <span class="folder-label">SISTEMA</span>
+        <div id="tools-strip" class="tools-strip"></div>
+      </div>
       <p id="folder-status" class="folder-status" role="status" aria-live="polite">
-        Las descargas, el historial y Mi Música usan esta carpeta.
+        Las descargas, el historial y Mi Música usan esta configuración.
       </p>
     </section>
 
@@ -1847,13 +1924,18 @@
     window.addEventListener("pywebviewready", async () => {
       const api = getApi();
       if (!api) return;
-      if (api.get_theme) {
-        const saved = await api.get_theme();
-        if (saved === "light" || saved === "dark") applyTheme(saved);
-      }
-      if (api.get_output_dir) {
-        const dir = await api.get_output_dir();
-        if (dir) outputDirInput.value = dir;
+      if (api.get_settings) {
+        const s = await api.get_settings();
+        if (s) applySettings(s);
+      } else {
+        if (api.get_theme) {
+          const saved = await api.get_theme();
+          if (saved === "light" || saved === "dark") applyTheme(saved);
+        }
+        if (api.get_output_dir) {
+          const dir = await api.get_output_dir();
+          if (dir) outputDirInput.value = dir;
+        }
       }
       if (api.get_state) {
         const snap = await api.get_state();
@@ -2043,6 +2125,124 @@
     const btnDirReset = document.getElementById("btn-dir-reset");
     const btnDirOpen = document.getElementById("btn-dir-open");
     const folderStatus = document.getElementById("folder-status");
+    const brandMeta = document.getElementById("brand-meta");
+    const formatSelect = document.getElementById("format-select");
+    const threadsChip = document.getElementById("threads-chip");
+    const toolsStrip = document.getElementById("tools-strip");
+
+    function updateBrandMeta(fmt, qual) {
+      const f = String(fmt || "mp3").toUpperCase();
+      const q = String(qual || "320").toUpperCase();
+      if (f === "MP3") brandMeta.textContent = `MP3 · ${q} KBPS · ID3V2.3`;
+      else if (f === "M4A") brandMeta.textContent = `M4A · ${q} KBPS`;
+      else if (f === "FLAC") brandMeta.textContent = "FLAC · LOSSLESS";
+      else brandMeta.textContent = "WAV · PCM";
+    }
+
+    function applySettings(s) {
+      if (s.theme === "light" || s.theme === "dark") applyTheme(s.theme);
+      if (s.output_dir) outputDirInput.value = s.output_dir;
+      if (typeof s.official_only === "boolean") officialOnly.checked = s.official_only;
+      if (Array.isArray(s.presets) && s.presets.length) {
+        formatSelect.innerHTML = "";
+        for (const p of s.presets) {
+          const opt = document.createElement("option");
+          opt.value = `${p.format}:${p.quality}`;
+          opt.textContent = p.label;
+          formatSelect.append(opt);
+        }
+      }
+      if (s.audio_format && s.audio_quality) {
+        formatSelect.value = `${s.audio_format}:${s.audio_quality}`;
+        updateBrandMeta(s.audio_format, s.audio_quality);
+      }
+      if (s.max_hilos_red && s.max_hilos_ffmpeg) {
+        const cpuTxt = s.cpu_count ? ` · ${s.cpu_count} CPU` : "";
+        threadsChip.textContent = `AUTO · ${s.max_hilos_red} RED / ${s.max_hilos_ffmpeg} FFMPEG${cpuTxt}`;
+      }
+    }
+
+    function renderSystemEnv(env) {
+      toolsStrip.innerHTML = "";
+      const tools = (env && env.tools) || {};
+      for (const key of ["ffmpeg", "deno", "node"]) {
+        const info = tools[key];
+        if (!info) continue;
+        const chip = document.createElement("div");
+        chip.className = "tool-chip";
+        const name = document.createElement("span");
+        name.textContent = String(info.label || key).toUpperCase();
+        const badge = document.createElement("span");
+        if (info.installed) {
+          badge.className = "tool-state tool-state--ok";
+          badge.textContent = "OK";
+          badge.title = info.version || "Instalado";
+          chip.append(name, badge);
+        } else {
+          badge.className = "tool-state tool-state--missing";
+          badge.textContent = "FALTA";
+          chip.append(name, badge);
+          if (info.can_install) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn-install-tool";
+            btn.textContent = "INSTALAR";
+            btn.addEventListener("click", async () => {
+              const api = getApi();
+              if (!api || !api.install_tool) return;
+              btn.disabled = true;
+              btn.textContent = "INSTALANDO…";
+              setFolderMessage(`Instalando ${info.label}…`);
+              try {
+                const res = await api.install_tool(key);
+                if (res && res.ok) {
+                  setFolderMessage(`${info.label} instalado correctamente.`);
+                  if (res.env) renderSystemEnv(res.env);
+                  else await refreshSystemEnv();
+                } else {
+                  setFolderMessage((res && res.error) || `No se pudo instalar ${info.label}.`, true);
+                  btn.disabled = false;
+                  btn.textContent = "INSTALAR";
+                }
+              } catch (_) {
+                setFolderMessage(`Error al instalar ${info.label}.`, true);
+                btn.disabled = false;
+                btn.textContent = "INSTALAR";
+              }
+            });
+            chip.append(btn);
+          }
+        }
+        toolsStrip.append(chip);
+      }
+    }
+
+    async function refreshSystemEnv() {
+      const api = getApi();
+      if (!api || !api.get_system_env) return;
+      const res = await api.get_system_env();
+      if (res && res.ok) renderSystemEnv(res);
+    }
+
+    officialOnly.addEventListener("change", async () => {
+      const api = getApi();
+      if (api && api.set_official_only) {
+        await api.set_official_only(officialOnly.checked);
+      }
+    });
+
+    formatSelect.addEventListener("change", async () => {
+      const [fmt, qual] = String(formatSelect.value || "mp3:320").split(":");
+      const api = getApi();
+      if (!api || !api.set_audio_format) return;
+      const res = await api.set_audio_format(fmt, qual);
+      if (res && res.ok) {
+        updateBrandMeta(fmt, qual);
+        setFolderMessage(`Formato actualizado: ${fmt.toUpperCase()} · ${qual}`);
+      } else if (res && res.error) {
+        setFolderMessage(res.error, true);
+      }
+    });
 
     function setFolderMessage(msg, isError = false) {
       folderStatus.textContent = msg;
@@ -2066,10 +2266,14 @@
       btnFolderPanel.setAttribute("aria-expanded", String(open));
       if (open) {
         const api = getApi();
-        if (api && api.get_output_dir) {
+        if (api && api.get_settings) {
+          const s = await api.get_settings();
+          if (s) applySettings(s);
+        } else if (api && api.get_output_dir) {
           const dir = await api.get_output_dir();
           if (dir) outputDirInput.value = dir;
         }
+        refreshSystemEnv();
         outputDirInput.focus();
       }
     });
