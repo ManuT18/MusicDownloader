@@ -5,10 +5,13 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 from difflib import SequenceMatcher
+import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 from typing import Callable
@@ -25,6 +28,7 @@ ProgressCallback = Callable[[float, str], None]
 SourceCallback = Callable[[str], None]
 DuplicateCallback = Callable[[str, str], str | None]
 MetadataCallback = Callable[[dict], None]
+CancelCheck = Callable[[], None]
 
 
 class CanceladoError(RuntimeError):
@@ -85,18 +89,6 @@ _RETRYABLE_PATTERNS = (
     "unable to download webpage",
     "unable to extract",
 )
-
-
-def es_error_reintentable(exc: Exception) -> bool:
-    """Indica si un error de descarga es temporal y conviene reintentar."""
-    if isinstance(exc, (CanceladoError, YaDescargadaError, ValueError)):
-        return False
-    if isinstance(exc, (TimeoutError, ConnectionError)):
-        return True
-    msg = str(exc).lower()
-    if any(pat in msg for pat in _NON_RETRYABLE_PATTERNS):
-        return False
-    return any(pat in msg for pat in _RETRYABLE_PATTERNS)
 
 # Grabaciones en vivo (se descartan salvo que el usuario pida una versión en vivo)
 _PALABRAS_EN_VIVO = (
@@ -174,7 +166,26 @@ _CANALES_SOSPECHOSOS = (
     "covers",
 )
 
+_BONUS_ETIQUETA = {
+    "Topic": 60.0,
+    "Sello oficial": 55.0,
+    "VEVO": 45.0,
+    "Canal verificado": 30.0,
+}
+
 _STOPWORDS = {"de", "la", "el", "los", "las", "del", "en", "y", "a", "un", "una", "the", "of", "in", "to"}
+
+
+def es_error_reintentable(exc: Exception) -> bool:
+    """Indica si un error de descarga es temporal y conviene reintentar."""
+    if isinstance(exc, (CanceladoError, YaDescargadaError, ValueError)):
+        return False
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+    msg = str(exc).lower()
+    if any(pat in msg for pat in _NON_RETRYABLE_PATTERNS):
+        return False
+    return any(pat in msg for pat in _RETRYABLE_PATTERNS)
 
 
 def _contiene_frase(texto_norm: str, frase: str) -> bool:
@@ -238,6 +249,94 @@ def es_version_oficial(entry: dict, consulta_norm: str = "") -> tuple[bool, str]
     return False, ""
 
 
+def _es_candidato_basico(entry: dict, max_duracion: int) -> bool:
+    if not entry:
+        return False
+    url = entry.get("webpage_url") or entry.get("url")
+    if not url or entry.get("is_live") or entry.get("live_status") == "is_live":
+        return False
+    duracion = entry.get("duration")
+    if duracion is not None and (duracion < DURACION_MIN_SEG or duracion > max_duracion):
+        return False
+    return True
+
+
+def _filtrar_version(titulo_norm: str, consulta_norm: str) -> tuple[float, bool] | None:
+    """Descarta en vivo/covers/etc. no pedidos. Devuelve ``(bonus, pide_vivo)`` o ``None``."""
+    pide_vivo = any(_contiene_frase(consulta_norm, p) for p in _PALABRAS_EN_VIVO)
+    es_vivo = any(_contiene_frase(titulo_norm, p) for p in _PALABRAS_EN_VIVO)
+    if es_vivo and not pide_vivo:
+        return None
+
+    bonus_version = 40.0 if (es_vivo and pide_vivo) else 0.0
+    for palabra in _PALABRAS_EXCLUIDAS:
+        en_titulo = _contiene_frase(titulo_norm, palabra)
+        en_consulta = _contiene_frase(consulta_norm, palabra)
+        if en_titulo and not en_consulta:
+            return None
+        if en_titulo and en_consulta:
+            bonus_version = max(bonus_version, 40.0)
+    return bonus_version, pide_vivo
+
+
+def _puntaje_coincidencia(
+    consulta_norm: str,
+    titulo_norm: str,
+    canal_norm: str,
+    pide_vivo: bool,
+) -> float | None:
+    """Evalúa coincidencia aproximada con la consulta. Devuelve bonus o ``None`` si se descarta."""
+    tokens = _tokens_relevantes(consulta_norm)
+    if not tokens:
+        return 0.0
+
+    combinado_norm = f"{titulo_norm} {canal_norm}".strip()
+    coincidencias = sum(1 for tok in tokens if _token_parecido(tok, combinado_norm))
+    if len(tokens) >= 2 and coincidencias / len(tokens) < 0.5:
+        return None
+    if len(tokens) == 1 and coincidencias == 0:
+        return None
+
+    # Palabras que no son del nombre del canal (ej. el nombre de la canción)
+    tokens_cancion = [
+        tok for tok in tokens
+        if not _token_parecido(tok, canal_norm)
+        and not (pide_vivo and any(_contiene_frase(p, tok) for p in _PALABRAS_EN_VIVO))
+    ]
+    if tokens_cancion:
+        coincidencias_titulo = sum(1 for tok in tokens_cancion if _token_parecido(tok, titulo_norm))
+        if coincidencias_titulo / len(tokens_cancion) < 0.5:
+            return None
+
+    return 30.0 * (coincidencias / len(tokens))
+
+
+def _puntaje_fuente(
+    titulo_norm: str,
+    canal_norm: str,
+    consulta_norm: str,
+    oficial: bool,
+    etiqueta: str,
+) -> float:
+    score = _BONUS_ETIQUETA.get(etiqueta, 0.0)
+    if "official" in canal_norm or "oficial" in canal_norm:
+        score += 15.0
+    if "official audio" in titulo_norm or "audio oficial" in titulo_norm:
+        score += 18.0
+    elif any(
+        frase in titulo_norm
+        for frase in ("official music video", "official video", "video oficial", "videoclip oficial")
+    ):
+        score += 12.0
+
+    pide_letra = any(_contiene_frase(consulta_norm, p) for p in _PALABRAS_LETRA)
+    if not pide_letra and any(_contiene_frase(titulo_norm, p) for p in _PALABRAS_LETRA):
+        score -= 25.0
+    if not oficial and any(_contiene_frase(canal_norm, p) for p in _CANALES_SOSPECHOSOS):
+        score -= 15.0
+    return score
+
+
 def puntuar_resultado(
     entry: dict,
     consulta: str = "",
@@ -246,94 +345,30 @@ def puntuar_resultado(
     max_duracion: int = DURACION_MAX_SEG,
 ) -> tuple[float, str] | None:
     """Puntúa un candidato de YouTube. Devuelve ``(puntaje, etiqueta)`` o ``None`` si se descarta."""
-    if not entry:
-        return None
-    url = entry.get("webpage_url") or entry.get("url")
-    if not url or entry.get("is_live") or entry.get("live_status") == "is_live":
+    if not _es_candidato_basico(entry, max_duracion):
         return None
 
-    duracion = entry.get("duration")
-    if duracion is not None and (duracion < DURACION_MIN_SEG or duracion > max_duracion):
-        return None
-
-    titulo_raw = str(entry.get("title") or "")
-    titulo_norm = _normalizar(titulo_raw)
+    titulo_norm = _normalizar(str(entry.get("title") or ""))
     canal = _canal_de(entry)
     canal_norm = _normalizar(canal)
     consulta_norm = _normalizar(consulta)
-    combinado_norm = f"{titulo_norm} {canal_norm}".strip()
 
-    # Descartar grabaciones en vivo salvo que el usuario pida una explícitamente
-    bonus_version = 0.0
-    pide_vivo = any(_contiene_frase(consulta_norm, p) for p in _PALABRAS_EN_VIVO)
-    es_vivo = any(_contiene_frase(titulo_norm, p) for p in _PALABRAS_EN_VIVO)
-    if es_vivo and not pide_vivo:
+    version = _filtrar_version(titulo_norm, consulta_norm)
+    if version is None:
         return None
-    if es_vivo and pide_vivo:
-        bonus_version = 40.0
+    bonus_version, pide_vivo = version
 
-    # Descartar covers, karaoke, remixes, etc. si el usuario no los pidió;
-    # si el usuario sí los pidió, premiar el candidato que coincide.
-    for palabra in _PALABRAS_EXCLUIDAS:
-        en_titulo = _contiene_frase(titulo_norm, palabra)
-        en_consulta = _contiene_frase(consulta_norm, palabra)
-        if en_titulo and not en_consulta:
-            return None
-        if en_titulo and en_consulta:
-            bonus_version = max(bonus_version, 40.0)
-
-    # Exigir coincidencia mínima con tolerancia a errores de ortografía
-    tokens = _tokens_relevantes(consulta_norm)
-    coincidencias = 0
-    if tokens:
-        coincidencias = sum(1 for tok in tokens if _token_parecido(tok, combinado_norm))
-        if len(tokens) >= 2 and coincidencias / len(tokens) < 0.5:
-            return None
-        if len(tokens) == 1 and coincidencias == 0:
-            return None
-        # Palabras que no son del nombre del canal (ej. el nombre de la canción)
-        tokens_cancion = [
-            tok for tok in tokens
-            if not _token_parecido(tok, canal_norm)
-            and not (pide_vivo and any(_contiene_frase(p, tok) for p in _PALABRAS_EN_VIVO))
-        ]
-        if tokens_cancion:
-            coincidencias_titulo = sum(1 for tok in tokens_cancion if _token_parecido(tok, titulo_norm))
-            if coincidencias_titulo / len(tokens_cancion) < 0.5:
-                return None
+    bonus_coincidencia = _puntaje_coincidencia(consulta_norm, titulo_norm, canal_norm, pide_vivo)
+    if bonus_coincidencia is None:
+        return None
 
     oficial, etiqueta = es_version_oficial(entry, consulta_norm)
     if solo_oficiales and not oficial:
         return None
 
-    score = bonus_version
-    if tokens:
-        score += 30.0 * (coincidencias / len(tokens))
-
-    if etiqueta == "Topic":
-        score += 60.0
-    elif etiqueta == "Sello oficial":
-        score += 55.0
-    elif etiqueta == "VEVO":
-        score += 45.0
-    elif etiqueta == "Canal verificado":
-        score += 30.0
-
-    if "official" in canal_norm or "oficial" in canal_norm:
-        score += 15.0
-    if "official audio" in titulo_norm or "audio oficial" in titulo_norm:
-        score += 18.0
-    elif "official music video" in titulo_norm or "official video" in titulo_norm or "video oficial" in titulo_norm or "videoclip oficial" in titulo_norm:
-        score += 12.0
-
-    if any(_contiene_frase(titulo_norm, p) for p in _PALABRAS_LETRA) and not any(
-        _contiene_frase(consulta_norm, p) for p in _PALABRAS_LETRA
-    ):
-        score -= 25.0
-
-    if not oficial and any(_contiene_frase(canal_norm, p) for p in _CANALES_SOSPECHOSOS):
-        score -= 15.0
-
+    score = bonus_version + bonus_coincidencia + _puntaje_fuente(
+        titulo_norm, canal_norm, consulta_norm, oficial, etiqueta
+    )
     return score, (etiqueta or canal)
 
 
@@ -378,6 +413,152 @@ def _buscar_candidatos(query: str, cantidad: int = 8) -> list[dict]:
     return list((info or {}).get("entries") or [])
 
 
+def _resolver_objetivo(
+    texto: str,
+    solo_oficiales: bool,
+    on_progress: ProgressCallback | None,
+    on_source: SourceCallback | None,
+    check_cancel: CancelCheck,
+) -> tuple[str, str, str]:
+    """Resuelve ``(url_objetivo, titulo_sugerido, canal_fuente)`` para una consulta o URL."""
+    if es_url(texto):
+        return texto, "", ""
+
+    if on_progress:
+        on_progress(5.0, "Buscando versión oficial..." if solo_oficiales else "Buscando...")
+
+    entries = _buscar_candidatos(texto, cantidad=8)
+    check_cancel()
+    mejor = elegir_mejor_resultado(entries, consulta=texto, solo_oficiales=solo_oficiales)
+
+    # Segundo intento dirigido a canales Topic si el primero no trajo oficial
+    if not mejor and solo_oficiales:
+        if on_progress:
+            on_progress(8.0, "Buscando en canales oficiales...")
+        entries_topic = _buscar_candidatos(f"{texto} topic", cantidad=6)
+        check_cancel()
+        mejor = elegir_mejor_resultado(entries_topic, consulta=texto, solo_oficiales=True)
+
+    if not mejor:
+        if solo_oficiales:
+            raise RuntimeError(
+                f"No se encontró una versión oficial para: {texto}. "
+                "Podés desactivar 'Solo versiones oficiales' si querés bajar otra versión."
+            )
+        raise RuntimeError(f"No se encontró un resultado válido para: {texto}")
+
+    url_objetivo = mejor.get("webpage_url") or mejor["url"]
+    titulo_sugerido = str(mejor.get("title") or texto)
+    canal_fuente = _canal_de(mejor)
+    if on_source and canal_fuente:
+        on_source(canal_fuente)
+    return url_objetivo, titulo_sugerido, canal_fuente
+
+
+def _descargar_audio_crudo(
+    url_objetivo: str,
+    tmp_dir: Path,
+    on_progress: ProgressCallback | None,
+    check_cancel: CancelCheck,
+) -> tuple[Path, dict | None]:
+    """Descarga el flujo de audio crudo en ``tmp_dir``."""
+    def _hook(data: dict) -> None:
+        check_cancel()
+        if not on_progress:
+            return
+        estado = data.get("status")
+        if estado == "downloading":
+            total = data.get("total_bytes") or data.get("total_bytes_estimate") or 0
+            bajado = data.get("downloaded_bytes") or 0
+            pct = (bajado / total * 80.0) if total > 0 else 15.0
+            on_progress(min(80.0, pct), "Descargando...")
+        elif estado == "finished":
+            on_progress(82.0, "Esperando conversión...")
+
+    opciones = {
+        "format": "bestaudio/best",
+        "outtmpl": str(tmp_dir / "audio.%(ext)s"),
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "retries": 3,
+        "fragment_retries": 3,
+        "socket_timeout": 20,
+        "progress_hooks": [_hook],
+    }
+
+    with yt_dlp.YoutubeDL(opciones) as ydl:
+        info_final = ydl.extract_info(url_objetivo, download=True)
+
+    check_cancel()
+    crudo = next(
+        (
+            f
+            for f in tmp_dir.iterdir()
+            if f.is_file() and f.name.startswith("audio.") and f.suffix.lower() not in (".part", ".ytdl", ".temp")
+        ),
+        None,
+    )
+    if crudo is None:
+        raise RuntimeError("No se descargó el audio.")
+    return crudo, info_final
+
+
+def _convertir_a_mp3(
+    ffmpeg_bin: str,
+    crudo: Path,
+    mp3_tmp: Path,
+    calidad_mp3: str,
+    ffmpeg_semaphore: threading.Semaphore | None,
+    on_progress: ProgressCallback | None,
+    check_cancel: CancelCheck,
+) -> None:
+    """Convierte el audio descargado a MP3 bajo el semáforo de FFmpeg."""
+    sem_ctx = ffmpeg_semaphore if ffmpeg_semaphore is not None else contextlib.nullcontext()
+    with sem_ctx:
+        check_cancel()
+        if on_progress:
+            on_progress(88.0, "Convirtiendo a MP3...")
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-i",
+            str(crudo),
+            "-vn",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            f"{calidad_mp3}k",
+            str(mp3_tmp),
+        ]
+        kwargs: dict = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, **kwargs)
+        if proc.returncode != 0 or not mp3_tmp.exists():
+            tail = (proc.stderr or "").strip().splitlines()[-2:]
+            raise RuntimeError("Error FFmpeg: " + " | ".join(tail))
+
+
+def _guardar_mp3_seguro(
+    mp3_tmp: Path,
+    destino: Path,
+    nombre_base: str,
+    file_lock: threading.Lock | None,
+) -> Path:
+    """Mueve el MP3 final a ``destino`` evitando colisiones de nombre."""
+    lock_ctx = file_lock if file_lock is not None else contextlib.nullcontext()
+    with lock_ctx:
+        ruta_final = destino / f"{nombre_base}.mp3"
+        contador = 2
+        while ruta_final.exists():
+            ruta_final = destino / f"{nombre_base} ({contador}).mp3"
+            contador += 1
+        shutil.move(str(mp3_tmp), str(ruta_final))
+        return ruta_final
+
+
 def descargar_cancion(
     consulta_o_url: str,
     carpeta_destino: str | Path = "descargas",
@@ -396,10 +577,6 @@ def descargar_cancion(
     Separa la descarga de red de la conversión FFmpeg para permitir descargas
     en paralelo controladas con ``ffmpeg_semaphore`` y cancelación con ``cancel_event``.
     """
-    import contextlib
-    import os
-    import subprocess
-
     def _check_cancel() -> None:
         if cancel_event is not None and cancel_event.is_set():
             raise CanceladoError("Cancelado")
@@ -419,41 +596,9 @@ def descargar_cancion(
     destino = Path(carpeta_destino)
     destino.mkdir(parents=True, exist_ok=True)
 
-    # 1. Resolver 1 única URL (sin descargar todavía)
-    canal_fuente = ""
-    if es_url(texto):
-        url_objetivo = texto
-        titulo_sugerido = ""
-    else:
-        if on_progress:
-            on_progress(5.0, "Buscando versión oficial..." if solo_oficiales else "Buscando...")
-
-        entries = _buscar_candidatos(texto, cantidad=8)
-        _check_cancel()
-        mejor = elegir_mejor_resultado(entries, consulta=texto, solo_oficiales=solo_oficiales)
-
-        # Segundo intento dirigido a canales Topic si el primero no trajo oficial
-        if not mejor and solo_oficiales:
-            if on_progress:
-                on_progress(8.0, "Buscando en canales oficiales...")
-            entries_topic = _buscar_candidatos(f"{texto} topic", cantidad=6)
-            _check_cancel()
-            mejor = elegir_mejor_resultado(entries_topic, consulta=texto, solo_oficiales=True)
-
-        if not mejor:
-            if solo_oficiales:
-                raise RuntimeError(
-                    f"No se encontró una versión oficial para: {texto}. "
-                    "Podés desactivar 'Solo versiones oficiales' si querés bajar otra versión."
-                )
-            raise RuntimeError(f"No se encontró un resultado válido para: {texto}")
-
-        url_objetivo = mejor.get("webpage_url") or mejor["url"]
-        titulo_sugerido = str(mejor.get("title") or texto)
-        canal_fuente = _canal_de(mejor)
-        if on_source and canal_fuente:
-            on_source(canal_fuente)
-
+    url_objetivo, titulo_sugerido, canal_fuente = _resolver_objetivo(
+        texto, solo_oficiales, on_progress, on_source, _check_cancel
+    )
     _check_cancel()
 
     # Evitar bajar audio si la canción resuelta (URL/ID o título) ya existe
@@ -462,78 +607,11 @@ def descargar_cancion(
         if existente:
             raise YaDescargadaError(existente)
 
-    # 2. Descargar audio crudo en una carpeta temporal aislada (red en paralelo)
     tmp_dir = Path(tempfile.mkdtemp(prefix="md_dl_"))
     try:
-        def _hook(data: dict) -> None:
-            _check_cancel()
-            if not on_progress:
-                return
-            estado = data.get("status")
-            if estado == "downloading":
-                total = data.get("total_bytes") or data.get("total_bytes_estimate") or 0
-                bajado = data.get("downloaded_bytes") or 0
-                pct = (bajado / total * 80.0) if total > 0 else 15.0
-                on_progress(min(80.0, pct), "Descargando...")
-            elif estado == "finished":
-                on_progress(82.0, "Esperando conversión...")
-
-        opciones = {
-            "format": "bestaudio/best",
-            "outtmpl": str(tmp_dir / "audio.%(ext)s"),
-            "noplaylist": True,
-            "quiet": True,
-            "no_warnings": True,
-            "noprogress": True,
-            "retries": 3,
-            "fragment_retries": 3,
-            "socket_timeout": 20,
-            "progress_hooks": [_hook],
-        }
-
-        with yt_dlp.YoutubeDL(opciones) as ydl:
-            info_final = ydl.extract_info(url_objetivo, download=True)
-
-        _check_cancel()
-
-        crudo = next(
-            (
-                f
-                for f in tmp_dir.iterdir()
-                if f.is_file() and f.name.startswith("audio.") and f.suffix.lower() not in (".part", ".ytdl", ".temp")
-            ),
-            None,
-        )
-        if crudo is None:
-            raise RuntimeError("No se descargó el audio.")
-
-        # 3. Convertir a MP3 bajo el semáforo de FFmpeg (CPU controlada)
+        crudo, info_final = _descargar_audio_crudo(url_objetivo, tmp_dir, on_progress, _check_cancel)
         mp3_tmp = tmp_dir / "output.mp3"
-        sem_ctx = ffmpeg_semaphore if ffmpeg_semaphore is not None else contextlib.nullcontext()
-        with sem_ctx:
-            _check_cancel()
-            if on_progress:
-                on_progress(88.0, "Convirtiendo a MP3...")
-            cmd = [
-                ffmpeg_bin,
-                "-y",
-                "-i",
-                str(crudo),
-                "-vn",
-                "-c:a",
-                "libmp3lame",
-                "-b:a",
-                f"{calidad_mp3}k",
-                str(mp3_tmp),
-            ]
-            kwargs: dict = {}
-            if os.name == "nt":
-                kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300, **kwargs)
-            if proc.returncode != 0 or not mp3_tmp.exists():
-                tail = (proc.stderr or "").strip().splitlines()[-2:]
-                raise RuntimeError("Error FFmpeg: " + " | ".join(tail))
-
+        _convertir_a_mp3(ffmpeg_bin, crudo, mp3_tmp, calidad_mp3, ffmpeg_semaphore, on_progress, _check_cancel)
         _check_cancel()
 
         if not canal_fuente and info_final:
@@ -542,16 +620,7 @@ def descargar_cancion(
                 on_source(canal_fuente)
 
         titulo = titulo_sugerido or str((info_final or {}).get("title") or "cancion")
-        nombre_base = nombre_seguro(titulo)
-
-        lock_ctx = file_lock if file_lock is not None else contextlib.nullcontext()
-        with lock_ctx:
-            ruta_final = destino / f"{nombre_base}.mp3"
-            contador = 2
-            while ruta_final.exists():
-                ruta_final = destino / f"{nombre_base} ({contador}).mp3"
-                contador += 1
-            shutil.move(str(mp3_tmp), str(ruta_final))
+        ruta_final = _guardar_mp3_seguro(mp3_tmp, destino, nombre_seguro(titulo), file_lock)
 
         if on_metadata is not None:
             on_metadata({
@@ -560,7 +629,6 @@ def descargar_cancion(
                 "channel": canal_fuente,
                 "filename": ruta_final.name,
             })
-
         if on_progress:
             on_progress(100.0, "Completado")
         return ruta_final
