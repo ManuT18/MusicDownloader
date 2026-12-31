@@ -12,9 +12,10 @@ import shutil
 import tempfile
 import threading
 from typing import Callable
-import unicodedata
 
 import yt_dlp
+
+from history import es_url, normalizar_texto as _normalizar
 
 DURACION_MIN_SEG = 30
 DURACION_MAX_SEG = 720  # 12 minutos: evita bajar álbumes completos
@@ -22,10 +23,80 @@ _INVALID_FILENAME_RE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 ProgressCallback = Callable[[float, str], None]
 SourceCallback = Callable[[str], None]
+DuplicateCallback = Callable[[str, str], str | None]
+MetadataCallback = Callable[[dict], None]
 
 
 class CanceladoError(RuntimeError):
     """Se lanza cuando el usuario cancela una descarga en curso."""
+
+
+class YaDescargadaError(RuntimeError):
+    """Se lanza cuando se detecta que la canción ya existe antes de descargarla."""
+
+    def __init__(self, filename: str) -> None:
+        self.filename = filename
+        super().__init__(f"Ya descargada: {filename}")
+
+
+_NON_RETRYABLE_PATTERNS = (
+    "ffmpeg no está instalado",
+    "no se encontró una versión oficial",
+    "no se encontró un resultado válido",
+    "video unavailable",
+    "this video is unavailable",
+    "private video",
+    "this video is private",
+    "video has been removed",
+    "removed by the uploader",
+    "copyright",
+    "members-only",
+    "age-restricted",
+    "sign in to confirm your age",
+    "not available in your country",
+    "has not made this video available",
+    "unsupported url",
+    "no se descargó el audio",
+    "error ffmpeg",
+)
+
+_RETRYABLE_PATTERNS = (
+    "timed out",
+    "timeout",
+    "connection",
+    "temporarily unavailable",
+    "temporary failure",
+    "http error 429",
+    "http error 500",
+    "http error 502",
+    "http error 503",
+    "http error 504",
+    "too many requests",
+    "remote end closed",
+    "incomplete read",
+    "incompleteread",
+    "reset by peer",
+    "ssl",
+    "urlopen error",
+    "network is unreachable",
+    "broken pipe",
+    "eof occurred",
+    "fragment",
+    "unable to download webpage",
+    "unable to extract",
+)
+
+
+def es_error_reintentable(exc: Exception) -> bool:
+    """Indica si un error de descarga es temporal y conviene reintentar."""
+    if isinstance(exc, (CanceladoError, YaDescargadaError, ValueError)):
+        return False
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+    msg = str(exc).lower()
+    if any(pat in msg for pat in _NON_RETRYABLE_PATTERNS):
+        return False
+    return any(pat in msg for pat in _RETRYABLE_PATTERNS)
 
 # Grabaciones en vivo (se descartan salvo que el usuario pida una versión en vivo)
 _PALABRAS_EN_VIVO = (
@@ -104,23 +175,6 @@ _CANALES_SOSPECHOSOS = (
 )
 
 _STOPWORDS = {"de", "la", "el", "los", "las", "del", "en", "y", "a", "un", "una", "the", "of", "in", "to"}
-
-
-def es_url(texto: str) -> bool:
-    """Devuelve True si el texto parece una URL HTTP(S)."""
-    t = texto.strip().lower()
-    return t.startswith("http://") or t.startswith("https://")
-
-
-def _normalizar(texto: str) -> str:
-    """Pasa a minúsculas, quita tildes y signos para comparar."""
-    sin_tildes = (
-        unicodedata.normalize("NFKD", texto or "")
-        .encode("ascii", "ignore")
-        .decode("ascii")
-        .lower()
-    )
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", sin_tildes)).strip()
 
 
 def _contiene_frase(texto_norm: str, frase: str) -> bool:
@@ -317,6 +371,7 @@ def _buscar_candidatos(query: str, cantidad: int = 8) -> list[dict]:
         "no_warnings": True,
         "skip_download": True,
         "ignoreerrors": True,
+        "socket_timeout": 20,
     }
     with yt_dlp.YoutubeDL(opciones) as ydl:
         info = ydl.extract_info(f"ytsearch{cantidad}:{query}", download=False)
@@ -333,6 +388,8 @@ def descargar_cancion(
     cancel_event: threading.Event | None = None,
     ffmpeg_semaphore: threading.Semaphore | None = None,
     file_lock: threading.Lock | None = None,
+    check_duplicate: DuplicateCallback | None = None,
+    on_metadata: MetadataCallback | None = None,
 ) -> Path:
     """Busca (si no es URL) y descarga 1 sola canción en MP3.
 
@@ -399,6 +456,12 @@ def descargar_cancion(
 
     _check_cancel()
 
+    # Evitar bajar audio si la canción resuelta (URL/ID o título) ya existe
+    if check_duplicate is not None:
+        existente = check_duplicate(url_objetivo, titulo_sugerido)
+        if existente:
+            raise YaDescargadaError(existente)
+
     # 2. Descargar audio crudo en una carpeta temporal aislada (red en paralelo)
     tmp_dir = Path(tempfile.mkdtemp(prefix="md_dl_"))
     try:
@@ -423,6 +486,8 @@ def descargar_cancion(
             "no_warnings": True,
             "noprogress": True,
             "retries": 3,
+            "fragment_retries": 3,
+            "socket_timeout": 20,
             "progress_hooks": [_hook],
         }
 
@@ -487,6 +552,14 @@ def descargar_cancion(
                 ruta_final = destino / f"{nombre_base} ({contador}).mp3"
                 contador += 1
             shutil.move(str(mp3_tmp), str(ruta_final))
+
+        if on_metadata is not None:
+            on_metadata({
+                "url": url_objetivo,
+                "title": titulo,
+                "channel": canal_fuente,
+                "filename": ruta_final.name,
+            })
 
         if on_progress:
             on_progress(100.0, "Completado")
