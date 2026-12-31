@@ -1145,6 +1145,129 @@
     @media (max-width: 480px) {
       .folder-row button { flex: 1 1 auto; }
     }
+
+    /* Explorador de subcarpetas en Mi Música */
+    .lib-breadcrumb {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      flex-shrink: 0;
+    }
+
+    .crumb-btn {
+      border: 1px solid transparent;
+      border-radius: 5px;
+      padding: 2px 7px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.72rem;
+      letter-spacing: 0.02em;
+    }
+
+    .crumb-btn:hover:not(:disabled) {
+      color: var(--text);
+      background: var(--hover);
+      border-color: var(--border);
+    }
+
+    .crumb-btn--current {
+      color: var(--text);
+      font-weight: 700;
+      cursor: default;
+    }
+
+    .crumb-btn--current:hover:not(:disabled) {
+      background: transparent;
+      border-color: transparent;
+    }
+
+    .crumb-sep {
+      color: var(--muted);
+      user-select: none;
+    }
+
+    .crumb-up {
+      margin-left: auto;
+      padding: 2px 8px;
+      font-size: 0.7rem;
+    }
+
+    .lib-folder-row {
+      width: 100%;
+      border: none;
+      border-bottom: 1px solid var(--border);
+      border-radius: 0;
+      background: transparent;
+      color: var(--text);
+      display: grid;
+      grid-template-columns: 32px 1fr auto 24px;
+      gap: 12px;
+      align-items: center;
+      padding: 10px 16px;
+      text-align: left;
+      font-family: var(--font-sans);
+      letter-spacing: normal;
+      cursor: pointer;
+    }
+
+    .lib-folder-row:hover:not(:disabled) {
+      background: var(--hover);
+    }
+
+    .lib-folder-icon {
+      color: var(--gold);
+      display: grid;
+      place-items: center;
+    }
+
+    .lib-folder-name {
+      font-size: 0.88rem;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .lib-folder-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.71rem;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .lib-folder-chevron {
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.9rem;
+      text-align: right;
+    }
+
+    @media (max-width: 600px) {
+      .lib-folder-row {
+        grid-template-columns: 24px 1fr 18px;
+        grid-template-areas:
+          "icon name chev"
+          "icon meta chev";
+        gap: 3px 8px;
+        padding: 10px 12px;
+      }
+
+      .lib-folder-icon { grid-area: icon; }
+      .lib-folder-name { grid-area: name; }
+      .lib-folder-meta { grid-area: meta; flex-wrap: wrap; }
+      .lib-folder-chevron { grid-area: chev; }
+    }
   </style>
 </head>
 <body>
@@ -1330,11 +1453,16 @@
           <input id="lib-search" class="lib-search" type="search" placeholder="Buscar artista o título…">
         </div>
         <div class="lib-tools-right">
+          <div class="pill-group" role="group" aria-label="Modo de visualización">
+            <button type="button" class="filter-pill" data-lib-view="folders" aria-pressed="true">CARPETAS</button>
+            <button type="button" class="filter-pill" data-lib-view="flat" aria-pressed="false">PLANA</button>
+          </div>
           <button id="btn-lib-scan" class="btn-surface" type="button">↻ ESCANEAR</button>
         </div>
       </div>
 
       <section class="queue-panel" aria-label="Biblioteca local">
+        <nav id="lib-breadcrumb" class="lib-breadcrumb hidden" aria-label="Ruta de carpetas"></nav>
         <div class="lib-head">
           <input id="lib-select-all" class="lib-check" type="checkbox" aria-label="Seleccionar todas las visibles">
           <span>TRACK</span>
@@ -1855,6 +1983,8 @@
     const viewQueue = document.getElementById("view-queue");
     const viewLibrary = document.getElementById("view-library");
     const libFilterButtons = document.querySelectorAll("[data-lib-filter]");
+    const libViewButtons = document.querySelectorAll("[data-lib-view]");
+    const libBreadcrumb = document.getElementById("lib-breadcrumb");
     const libGenreFilter = document.getElementById("lib-genre-filter");
     const libSearch = document.getElementById("lib-search");
     const btnLibScan = document.getElementById("btn-lib-scan");
@@ -1888,6 +2018,7 @@
       if (newDir) outputDirInput.value = newDir;
       setFolderMessage(`${prefix}: ${newDir}`);
       libState.scannedOnce = false;
+      libState.currentFolder = "";
       if (!viewLibrary.classList.contains("hidden")) {
         scanLibrary(`Carpeta cambiada. Escaneando ${newDir}…`);
       } else {
@@ -1954,6 +2085,8 @@
       genres: [],
       stats: { total: 0, corrupt: 0, duplicate_files: 0, duplicate_groups: 0 },
       filter: "all",
+      viewMode: "folders",
+      currentFolder: "",
       genreFilter: "",
       search: "",
       selected: new Set(),
@@ -1961,6 +2094,161 @@
       confirmDeleteTimer: null,
       confirmingDelete: false,
     };
+
+    function isFolderBrowseActive() {
+      return (
+        libState.viewMode === "folders"
+        && libState.filter === "all"
+        && !libState.genreFilter
+        && !libState.search.trim()
+      );
+    }
+
+    function getParentFolder(folder) {
+      if (!folder) return "";
+      const parts = folder.split("/").filter(Boolean);
+      parts.pop();
+      return parts.join("/");
+    }
+
+    function folderStillExists(folder) {
+      if (!folder) return true;
+      const prefix = `${folder}/`;
+      return libState.tracks.some((t) => t.folder === folder || (t.folder || "").startsWith(prefix));
+    }
+
+    function getCurrentFolderEntries() {
+      const current = libState.currentFolder;
+      const prefix = current ? `${current}/` : "";
+      const childMap = new Map();
+      const files = [];
+
+      for (const t of libState.tracks) {
+        const folder = t.folder || "";
+        if (folder === current) {
+          files.push(t);
+          continue;
+        }
+        if (current && !folder.startsWith(prefix)) continue;
+        if (!current && !folder) {
+          files.push(t);
+          continue;
+        }
+        const rest = current ? folder.slice(prefix.length) : folder;
+        const childName = rest.split("/")[0];
+        if (!childName) continue;
+        const childPath = prefix + childName;
+        let entry = childMap.get(childPath);
+        if (!entry) {
+          entry = { name: childName, path: childPath, count: 0, corrupt: 0, dup: 0 };
+          childMap.set(childPath, entry);
+        }
+        entry.count += 1;
+        if (t.corrupt) entry.corrupt += 1;
+        if (t.duplicate_group) entry.dup += 1;
+      }
+
+      const folders = Array.from(childMap.values()).sort((a, b) =>
+        a.name.localeCompare(b.name, "es", { sensitivity: "base" })
+      );
+      return { folders, files };
+    }
+
+    function renderBreadcrumb() {
+      const show = isFolderBrowseActive() && (libState.currentFolder || libState.tracks.some((t) => t.folder));
+      libBreadcrumb.classList.toggle("hidden", !show);
+      if (!show) return;
+
+      libBreadcrumb.innerHTML = "";
+      const parts = libState.currentFolder ? libState.currentFolder.split("/").filter(Boolean) : [];
+
+      const rootBtn = document.createElement("button");
+      rootBtn.type = "button";
+      rootBtn.className = parts.length === 0 ? "crumb-btn crumb-btn--current" : "crumb-btn";
+      rootBtn.textContent = "RAÍZ";
+      if (parts.length > 0) {
+        rootBtn.addEventListener("click", () => navigateFolder(""));
+      }
+      libBreadcrumb.append(rootBtn);
+
+      let acc = "";
+      parts.forEach((part, idx) => {
+        acc = acc ? `${acc}/${part}` : part;
+        const target = acc;
+        const sep = document.createElement("span");
+        sep.className = "crumb-sep";
+        sep.textContent = "/";
+        libBreadcrumb.append(sep);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const isLast = idx === parts.length - 1;
+        btn.className = isLast ? "crumb-btn crumb-btn--current" : "crumb-btn";
+        btn.textContent = part;
+        if (!isLast) {
+          btn.addEventListener("click", () => navigateFolder(target));
+        }
+        libBreadcrumb.append(btn);
+      });
+
+      if (parts.length > 0) {
+        const upBtn = document.createElement("button");
+        upBtn.type = "button";
+        upBtn.className = "crumb-btn crumb-up";
+        upBtn.textContent = "← SUBIR";
+        upBtn.addEventListener("click", () => navigateFolder(getParentFolder(libState.currentFolder)));
+        libBreadcrumb.append(upBtn);
+      }
+    }
+
+    function navigateFolder(path) {
+      libState.currentFolder = path || "";
+      resetDeleteConfirm();
+      renderLibrary();
+    }
+
+    function createFolderRow(entry) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "lib-folder-row";
+      btn.dataset.folder = entry.path;
+
+      const icon = document.createElement("span");
+      icon.className = "lib-folder-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>`;
+
+      const name = document.createElement("span");
+      name.className = "lib-folder-name";
+      name.textContent = entry.name;
+
+      const meta = document.createElement("span");
+      meta.className = "lib-folder-meta";
+      const totalSpan = document.createElement("span");
+      totalSpan.textContent = `${pad2(entry.count)} ${entry.count === 1 ? "TEMA" : "TEMAS"}`;
+      meta.append(totalSpan);
+      if (entry.dup > 0) {
+        const dupSpan = document.createElement("span");
+        dupSpan.className = "cnt-ok";
+        dupSpan.textContent = `${pad2(entry.dup)} DUP`;
+        meta.append(dupSpan);
+      }
+      if (entry.corrupt > 0) {
+        const errSpan = document.createElement("span");
+        errSpan.className = "cnt-err";
+        errSpan.textContent = `${pad2(entry.corrupt)} ERR`;
+        meta.append(errSpan);
+      }
+
+      const chev = document.createElement("span");
+      chev.className = "lib-folder-chevron";
+      chev.setAttribute("aria-hidden", "true");
+      chev.textContent = "›";
+
+      btn.append(icon, name, meta, chev);
+      btn.addEventListener("click", () => navigateFolder(entry.path));
+      return btn;
+    }
 
     function formatDuration(sec) {
       const total = Math.max(0, Math.round(Number(sec) || 0));
@@ -2000,6 +2288,9 @@
     }
 
     function getVisibleLibraryTracks() {
+      if (isFolderBrowseActive()) {
+        return getCurrentFolderEntries().files;
+      }
       const term = libState.search.trim().toLowerCase();
       return libState.tracks.filter((t) => {
         if (libState.filter === "corrupt" && !t.corrupt) return false;
@@ -2057,18 +2348,26 @@
     }
 
     function renderLibrary() {
-      const visible = getVisibleLibraryTracks();
-      const hasTracks = visible.length > 0;
-      libEmpty.classList.toggle("hidden", hasTracks);
-      libList.classList.toggle("hidden", !hasTracks);
-      if (!hasTracks) {
+      renderBreadcrumb();
+      const browseFolders = isFolderBrowseActive();
+      const { folders, files } = browseFolders ? getCurrentFolderEntries() : { folders: [], files: getVisibleLibraryTracks() };
+      const visible = files;
+      const hasEntries = folders.length > 0 || visible.length > 0;
+      libEmpty.classList.toggle("hidden", hasEntries);
+      libList.classList.toggle("hidden", !hasEntries);
+      if (!hasEntries) {
         const msg = libState.tracks.length === 0
-          ? "No se encontraron archivos .mp3 en descargas/."
-          : "Ninguna pista coincide con el filtro actual.";
+          ? "No se encontraron archivos .mp3 en esta carpeta."
+          : browseFolders && libState.currentFolder
+            ? "Esta carpeta no contiene pistas."
+            : "Ninguna pista coincide con el filtro actual.";
         libEmpty.innerHTML = `<p>${msg}</p>`;
       }
 
       libList.innerHTML = "";
+      for (const folderEntry of folders) {
+        libList.append(createFolderRow(folderEntry));
+      }
       for (const t of visible) {
         const row = document.createElement("div");
         const isSel = libState.selected.has(t.path);
@@ -2159,6 +2458,9 @@
         for (const p of Array.from(libState.selected)) {
           if (!alive.has(p)) libState.selected.delete(p);
         }
+        while (libState.currentFolder && !folderStillExists(libState.currentFolder)) {
+          libState.currentFolder = getParentFolder(libState.currentFolder);
+        }
         resetDeleteConfirm();
         updateLibGenreOptions();
         renderLibrary();
@@ -2176,6 +2478,15 @@
       btn.addEventListener("click", () => {
         libState.filter = btn.dataset.libFilter;
         libFilterButtons.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        resetDeleteConfirm();
+        renderLibrary();
+      });
+    });
+
+    libViewButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        libState.viewMode = btn.dataset.libView;
+        libViewButtons.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
         resetDeleteConfirm();
         renderLibrary();
       });
