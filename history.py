@@ -44,6 +44,19 @@ def normalizar_texto(texto: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", sin_tildes)).strip()
 
 
+def _extraer_id_youtube(host: str, path: str, query_items: list[tuple[str, str]]) -> str:
+    """Devuelve el video ID de YouTube si la URL corresponde a un video, o ``''``."""
+    if host in ("youtube.com", "music.youtube.com"):
+        if path == "/watch":
+            return next((v for k, v in query_items if k == "v" and v), "")
+        if path.startswith(("/shorts/", "/embed/", "/live/")):
+            parts = path.split("/")
+            return parts[2] if len(parts) >= 3 and parts[2] else ""
+    if host == "youtu.be":
+        return path.lstrip("/").split("/")[0]
+    return ""
+
+
 def clave_url(url: str) -> str:
     """Normaliza una URL. Para YouTube devuelve ``yt:<video_id>``."""
     raw = (url or "").strip()
@@ -51,28 +64,13 @@ def clave_url(url: str) -> str:
         return ""
 
     parsed = urlparse(raw)
-    host = parsed.netloc.lower()
-    if host.startswith("www."):
-        host = host[4:]
-    if host.startswith("m."):
-        host = host[2:]
-
+    host = parsed.netloc.lower().removeprefix("www.").removeprefix("m.")
     path = parsed.path.rstrip("/")
     query_items = parse_qsl(parsed.query, keep_blank_values=False)
 
-    if host in ("youtube.com", "music.youtube.com"):
-        if path == "/watch":
-            vid = next((v for k, v in query_items if k == "v" and v), "")
-            if vid:
-                return f"yt:{vid}"
-        elif path.startswith("/shorts/") or path.startswith("/embed/") or path.startswith("/live/"):
-            parts = path.split("/")
-            if len(parts) >= 3 and parts[2]:
-                return f"yt:{parts[2]}"
-    elif host == "youtu.be":
-        vid = path.lstrip("/").split("/")[0]
-        if vid:
-            return f"yt:{vid}"
+    video_id = _extraer_id_youtube(host, path, query_items)
+    if video_id:
+        return f"yt:{video_id}"
 
     clean_query = urlencode(
         sorted((k, v) for k, v in query_items if k.lower() not in _TRACKING_PARAMS)
@@ -93,8 +91,7 @@ def limpiar_nombre_archivo(stem: str) -> str:
     texto = stem or ""
     while True:
         nuevo = _COPY_SUFFIX_RE.sub("", texto)
-        nuevo = _VERSION_TAG_RE.sub(" ", nuevo)
-        nuevo = nuevo.strip()
+        nuevo = _VERSION_TAG_RE.sub(" ", nuevo).strip()
         if nuevo == texto:
             break
         texto = nuevo
@@ -107,6 +104,27 @@ def _separar_titulo(query: str) -> str:
     if len(partes) == 2 and partes[1].strip():
         return normalizar_texto(partes[1])
     return ""
+
+
+def _coincide_en_disco(base: Path, referencia: str) -> str | None:
+    """Busca un MP3 existente que coincida con una referencia textual (no URL)."""
+    if not referencia or es_url(referencia) or not base.is_dir():
+        return None
+
+    ref_norm = limpiar_nombre_archivo(referencia)
+    title_part = _separar_titulo(referencia)
+    # Solo comparar título suelto cuando tiene >= 2 palabras para evitar falsos positivos
+    permitir_title_part = len(title_part.split()) >= 2
+
+    for mp3 in sorted(base.glob("*.mp3")):
+        stem_norm = limpiar_nombre_archivo(mp3.stem)
+        if not stem_norm:
+            continue
+        if ref_norm and stem_norm == ref_norm:
+            return mp3.name
+        if permitir_title_part and stem_norm == title_part:
+            return mp3.name
+    return None
 
 
 class HistorialDescargas:
@@ -143,34 +161,48 @@ class HistorialDescargas:
             self._initialized = True
         return conn
 
-    def _archivo_existe(self, filename: str, output_dir: Path | None = None) -> bool:
-        base = output_dir if output_dir is not None else self.output_dir
-        if not filename:
-            return False
-        return (base / filename).is_file()
+    def _archivo_existe(self, filename: str, base: Path) -> bool:
+        return bool(filename) and (base / filename).is_file()
 
-    def _buscar_en_disco(self, query: str, output_dir: Path | None = None) -> str | None:
-        """Detecta archivos MP3 ya existentes en la carpeta (incluso previos al historial)."""
-        if not query or es_url(query):
+    def _buscar_en_db(
+        self,
+        *,
+        query_norm: str,
+        url_key: str,
+        title_norm: str,
+        base: Path,
+    ) -> str | None:
+        conds: list[str] = []
+        params: list[str] = []
+        if url_key:
+            conds.append("url_key = ?")
+            params.append(url_key)
+        if query_norm:
+            conds.append("query_norm = ?")
+            params.append(query_norm)
+        if title_norm and len(title_norm.split()) >= 2:
+            conds.append("title_norm = ?")
+            params.append(title_norm)
+        if not conds:
             return None
-        base = output_dir if output_dir is not None else self.output_dir
-        if not base.is_dir():
-            return None
 
-        query_norm = normalizar_texto(query)
-        title_part = _separar_titulo(query)
-        # Solo permitir coincidencia por título suelto cuando tiene >= 2 palabras para evitar falsos positivos
-        permitir_title_part = len(title_part.split()) >= 2
-
-        for mp3 in sorted(base.glob("*.mp3")):
-            stem_norm = limpiar_nombre_archivo(mp3.stem)
-            if not stem_norm:
-                continue
-            if query_norm and stem_norm == query_norm:
-                return mp3.name
-            if permitir_title_part and stem_norm == title_part:
-                return mp3.name
-        return None
+        with contextlib.closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"SELECT id, filename FROM descargas WHERE {' OR '.join(conds)} ORDER BY id DESC",
+                params,
+            ).fetchall()
+            obsoletos: list[int] = []
+            encontrado: str | None = None
+            for row in rows:
+                fname = str(row["filename"])
+                if self._archivo_existe(fname, base):
+                    encontrado = fname
+                    break
+                obsoletos.append(int(row["id"]))
+            if obsoletos:
+                conn.executemany("DELETE FROM descargas WHERE id = ?", [(oid,) for oid in obsoletos])
+                conn.commit()
+            return encontrado
 
     def buscar_existente(
         self,
@@ -188,42 +220,17 @@ class HistorialDescargas:
 
         with self._lock:
             if self.db_path.exists():
-                with contextlib.closing(self._connect()) as conn:
-                    conds: list[str] = []
-                    params: list[str] = []
-                    if url_key:
-                        conds.append("url_key = ?")
-                        params.append(url_key)
-                    if query_norm:
-                        conds.append("query_norm = ?")
-                        params.append(query_norm)
-                    if title_norm and len(title_norm.split()) >= 2:
-                        conds.append("title_norm = ?")
-                        params.append(title_norm)
+                encontrado = self._buscar_en_db(
+                    query_norm=query_norm,
+                    url_key=url_key,
+                    title_norm=title_norm,
+                    base=base,
+                )
+                if encontrado:
+                    return encontrado
 
-                    if conds:
-                        rows = conn.execute(
-                            f"SELECT id, filename FROM descargas WHERE {' OR '.join(conds)} ORDER BY id DESC",
-                            params,
-                        ).fetchall()
-                        obsoletos: list[int] = []
-                        encontrado: str | None = None
-                        for row in rows:
-                            fname = str(row["filename"])
-                            if self._archivo_existe(fname, base):
-                                encontrado = fname
-                                break
-                            obsoletos.append(int(row["id"]))
-                        if obsoletos:
-                            conn.executemany(
-                                "DELETE FROM descargas WHERE id = ?",
-                                [(oid,) for oid in obsoletos],
-                            )
-                            conn.commit()
-                        if encontrado:
-                            return encontrado
-
-        return self._buscar_en_disco(query or title, base)
+        referencia_disco = title if (not query or es_url(query)) else query
+        return _coincide_en_disco(base, referencia_disco)
 
     def registrar(
         self,
@@ -234,7 +241,7 @@ class HistorialDescargas:
         title: str = "",
         channel: str = "",
     ) -> None:
-        """Guarda una descarga completada en el historial SQLite."""
+        """Guarda una descarga completada en el historial SQLite (idempotente por archivo)."""
         query_norm = "" if es_url(query) else normalizar_texto(query)
         url_key = clave_url(url) or clave_url(query)
         title_norm = limpiar_nombre_archivo(title) if title else ""
@@ -243,6 +250,7 @@ class HistorialDescargas:
 
         with self._lock:
             with contextlib.closing(self._connect()) as conn:
+                conn.execute("DELETE FROM descargas WHERE filename = ?", (filename,))
                 conn.execute(
                     """
                     INSERT INTO descargas (
