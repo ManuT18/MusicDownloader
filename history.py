@@ -16,7 +16,8 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 DB_FILENAME = ".historial.db"
 
 _TRACKING_PARAMS = {"si", "feature", "pp", "utm_source", "utm_medium", "utm_campaign"}
-_COPY_SUFFIX_RE = re.compile(r"\s*\(\d+\)\s*$")
+COPY_SUFFIX_RE = re.compile(r"\s*\(\d+\)\s*$")
+DASH_SPLIT_RE = re.compile(r"\s+[-–—]\s+")
 _VERSION_TAG_RE = re.compile(
     r"\s*[\(\[]\s*(?:"
     r"official\s+(?:music\s+)?video|official\s+audio|official\s+lyric\s+video|"
@@ -90,7 +91,7 @@ def limpiar_nombre_archivo(stem: str) -> str:
     """Normaliza el nombre base de un MP3 quitando sufijos como ``(2)`` o ``(Official Video)``."""
     texto = stem or ""
     while True:
-        nuevo = _COPY_SUFFIX_RE.sub("", texto)
+        nuevo = COPY_SUFFIX_RE.sub("", texto)
         nuevo = _VERSION_TAG_RE.sub(" ", nuevo).strip()
         if nuevo == texto:
             break
@@ -100,7 +101,7 @@ def limpiar_nombre_archivo(stem: str) -> str:
 
 def _separar_titulo(query: str) -> str:
     """Si la consulta tiene formato ``Artista - Título``, devuelve solo el título normalizado."""
-    partes = re.split(r"\s+-\s+|\s+–\s+|\s+—\s+", (query or "").strip(), maxsplit=1)
+    partes = DASH_SPLIT_RE.split((query or "").strip(), maxsplit=1)
     if len(partes) == 2 and partes[1].strip():
         return normalizar_texto(partes[1])
     return ""

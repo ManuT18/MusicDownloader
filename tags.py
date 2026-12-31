@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 
 from mutagen.id3 import APIC, ID3, ID3NoHeaderError, TCON, TIT2, TPE1
 
-from history import es_url, normalizar_texto
+from history import COPY_SUFFIX_RE, DASH_SPLIT_RE, es_url, normalizar_texto
 
 MAX_COVER_BYTES = 5 * 1024 * 1024
 MAX_COVER_PX = 1000
@@ -26,8 +26,6 @@ _NOISE_BRACKETS_RE = re.compile(
     re.IGNORECASE,
 )
 _TRAILING_NOISE_RE = re.compile(r"\s*[-–|]\s*(?:official\s+(?:music\s+)?video|official\s+audio|audio\s+oficial|video\s+oficial|hd|4k)\s*$", re.IGNORECASE)
-_COPY_SUFFIX_RE = re.compile(r"\s*\(\d+\)\s*$")
-_DASH_SPLIT_RE = re.compile(r"\s+[-–—]\s+")
 _CHANNEL_SUFFIX_RE = re.compile(r"\s*(?:-\s*topic|vevo|official|oficial)\s*$", re.IGNORECASE)
 
 
@@ -37,7 +35,7 @@ def limpiar_titulo(titulo: str) -> str:
     while True:
         nuevo = _NOISE_BRACKETS_RE.sub(" ", texto)
         nuevo = _TRAILING_NOISE_RE.sub("", nuevo)
-        nuevo = _COPY_SUFFIX_RE.sub("", nuevo)
+        nuevo = COPY_SUFFIX_RE.sub("", nuevo)
         nuevo = re.sub(r"\s{2,}", " ", nuevo).strip(" -–—|")
         if nuevo == texto:
             break
@@ -61,7 +59,7 @@ def _quitar_prefijo_artista(titulo: str, artist: str) -> str:
     art_norm = normalizar_texto(artist)
     if not art_norm:
         return titulo
-    partes = _DASH_SPLIT_RE.split(titulo, maxsplit=1)
+    partes = DASH_SPLIT_RE.split(titulo, maxsplit=1)
     if len(partes) == 2 and normalizar_texto(partes[0]) == art_norm and partes[1].strip():
         return partes[1].strip()
     return titulo
@@ -72,19 +70,19 @@ def extraer_artista_titulo(titulo_yt: str, canal: str = "", consulta: str = "") 
     titulo_limpio = limpiar_titulo(titulo_yt)
     es_topic = (canal or "").strip().lower().endswith(" - topic")
 
-    # 1. Si el título de YouTube ya trae "Artista - Título", separarlo directamente
-    partes_yt = _DASH_SPLIT_RE.split(titulo_limpio, maxsplit=1)
-    if len(partes_yt) == 2 and partes_yt[0].strip() and partes_yt[1].strip():
-        return partes_yt[0].strip(), limpiar_titulo(partes_yt[1])
-
-    # 2. Canal Topic de YouTube Music: el nombre del canal es el artista exacto
+    # 1. Canal Topic de YouTube Music: el canal es la fuente oficial del artista
     if es_topic:
         artista = _limpiar_canal(canal)
         return artista, limpiar_titulo(_quitar_prefijo_artista(titulo_limpio, artista))
 
+    # 2. Si el título de YouTube trae "Artista - Título", separarlo directamente
+    partes_yt = DASH_SPLIT_RE.split(titulo_limpio, maxsplit=1)
+    if len(partes_yt) == 2 and partes_yt[0].strip() and partes_yt[1].strip():
+        return partes_yt[0].strip(), limpiar_titulo(partes_yt[1])
+
     # 3. Si la consulta traía "Artista - Título", usar ese artista
     consulta_txt = "" if es_url(consulta) else (consulta or "").strip()
-    partes_q = _DASH_SPLIT_RE.split(consulta_txt, maxsplit=1)
+    partes_q = DASH_SPLIT_RE.split(consulta_txt, maxsplit=1)
     if len(partes_q) == 2 and partes_q[0].strip():
         artista = partes_q[0].strip()
         return artista, limpiar_titulo(_quitar_prefijo_artista(titulo_limpio, artista))
