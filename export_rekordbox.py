@@ -6,10 +6,11 @@ from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
+from cue_detect import analizar_biblioteca_cues, librosa_disponible
 from downloader import nombre_seguro
 from library import escanear_biblioteca
 
@@ -77,11 +78,45 @@ def exportar_m3u8(
     return generados
 
 
+def _adjuntar_tempo_y_cues(track_el: ET.Element, cue_data: dict | None) -> None:
+    if not cue_data:
+        return
+    bpm = float(cue_data.get("bpm") or 0.0)
+    if bpm > 0:
+        grid_start = max(0.0, float(cue_data.get("beatgrid_start") or 0.0))
+        ET.SubElement(
+            track_el,
+            "TEMPO",
+            {
+                "Inizio": f"{grid_start:.3f}",
+                "Bpm": f"{bpm:.2f}",
+                "Metro": "4/4",
+                "Battito": "1",
+            },
+        )
+    for cue in cue_data.get("cues") or []:
+        ET.SubElement(
+            track_el,
+            "POSITION_MARK",
+            {
+                "Name": str(cue.get("name") or ""),
+                "Type": "0",
+                "Start": f"{max(0.0, float(cue.get('start') or 0.0)):.3f}",
+                "Num": str(int(cue.get("num", 0))),
+                "Red": str(int(cue.get("red", 255))),
+                "Green": str(int(cue.get("green", 255))),
+                "Blue": str(int(cue.get("blue", 255))),
+            },
+        )
+
+
 def exportar_rekordbox_xml(
     base_dir: Path,
     tracks: list[dict],
     grupos: dict[str, list[dict]],
     xml_path: Path,
+    *,
+    cues_by_path: dict[str, dict] | None = None,
 ) -> Path:
     """Genera ``rekordbox.xml`` (formato oficial ``DJ_PLAYLISTS`` v1.0.0)."""
     xml_path.parent.mkdir(parents=True, exist_ok=True)
@@ -100,7 +135,7 @@ def exportar_rekordbox_xml(
         id_por_path[track["path"]] = tid
         abs_path = (base_dir / track["path"]).resolve()
         kind = _REKORDBOX_KINDS.get(abs_path.suffix.lower(), "Audio File")
-        ET.SubElement(
+        track_el = ET.SubElement(
             collection,
             "TRACK",
             {
@@ -115,6 +150,8 @@ def exportar_rekordbox_xml(
                 "Location": uri_rekordbox(abs_path),
             },
         )
+        if cues_by_path:
+            _adjuntar_tempo_y_cues(track_el, cues_by_path.get(track["path"]))
 
     playlists = ET.SubElement(root, "PLAYLISTS")
     node_root = ET.SubElement(
@@ -143,6 +180,8 @@ def exportar_rekordbox(
     formatos: Iterable[str] = ("m3u8", "xml"),
     tracks: list[dict] | None = None,
     incluir_corruptas: bool = False,
+    auto_cues: bool = False,
+    cue_analyzer: Callable[[Path], dict] | None = None,
 ) -> dict:
     """Exporta la biblioteca local a ``.m3u8`` por género y/o ``rekordbox.xml``."""
     elegidos = {str(f).strip().lower() for f in formatos if str(f).strip()}
@@ -159,13 +198,28 @@ def exportar_rekordbox(
     validas_ordenadas = sorted(validas, key=lambda t: t["path"])
     grupos = _agrupar_por_genero(validas_ordenadas)
 
+    cues_by_path: dict[str, dict] = {}
+    cue_stats = {"analyzed": 0, "cached": 0, "errors": 0}
+    if auto_cues and "xml" in elegidos and validas_ordenadas:
+        if cue_analyzer is None and not librosa_disponible():
+            raise RuntimeError("Para generar Hot Cues automáticos instalá librosa (pip install librosa).")
+        cues_by_path, cue_stats = analizar_biblioteca_cues(base, validas_ordenadas, analyzer=cue_analyzer)
+
     m3u8_files: list[str] = []
     xml_path_str = ""
     if validas_ordenadas:
         if "m3u8" in elegidos:
             m3u8_files = [str(p) for p in exportar_m3u8(base, grupos, target)]
         if "xml" in elegidos:
-            xml_path_str = str(exportar_rekordbox_xml(base, validas_ordenadas, grupos, target / "rekordbox.xml"))
+            xml_path_str = str(
+                exportar_rekordbox_xml(
+                    base,
+                    validas_ordenadas,
+                    grupos,
+                    target / "rekordbox.xml",
+                    cues_by_path=cues_by_path or None,
+                )
+            )
 
     return {
         "ok": True,
@@ -175,4 +229,6 @@ def exportar_rekordbox(
         "track_count": len(validas_ordenadas),
         "playlist_count": len(grupos),
         "skipped_corrupt": skipped_corrupt,
+        "cues_count": sum(1 for v in cues_by_path.values() if v.get("cues")),
+        "cue_stats": cue_stats,
     }

@@ -1416,6 +1416,13 @@
       color: var(--text);
     }
 
+    .lib-cue-opt {
+      white-space: nowrap;
+      padding: 0 4px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+    }
+
     .lib-loading-sub {
       font-size: 0.78rem;
       color: var(--muted);
@@ -1743,6 +1750,10 @@
           <input id="lib-bulk-genre" class="bulk-genre-input" type="text" list="genre-list" maxlength="60" placeholder="GÉNERO NUEVO">
           <button id="btn-lib-apply-genre" class="btn-surface" type="button" disabled>APLICAR GÉNERO</button>
           <button id="btn-lib-delete" class="btn-danger" type="button" disabled>ELIMINAR</button>
+          <label class="option-row lib-cue-opt" for="lib-auto-cues" title="Analiza BPM, beatgrid y Hot Cues A–E con librosa (usa caché .hotcues.json)">
+            <input id="lib-auto-cues" type="checkbox">
+            <span>Auto Hot Cues</span>
+          </label>
           <button id="btn-lib-export" class="btn-primary" type="button">EXPORTAR REKORDBOX</button>
         </div>
       </footer>
@@ -2289,6 +2300,7 @@
     const btnLibApplyGenre = document.getElementById("btn-lib-apply-genre");
     const btnLibDelete = document.getElementById("btn-lib-delete");
     const btnLibExport = document.getElementById("btn-lib-export");
+    const libAutoCues = document.getElementById("lib-auto-cues");
     const btnFolderPanel = document.getElementById("btn-folder-panel");
     const folderPanel = document.getElementById("folder-panel");
     const outputDirInput = document.getElementById("output-dir-input");
@@ -3162,16 +3174,31 @@
     btnLibExport.addEventListener("click", async () => {
       const api = getApi();
       if (!api || !api.export_to_rekordbox) return;
+      const autoCues = Boolean(libAutoCues && libAutoCues.checked);
       btnLibExport.disabled = true;
-      libSummary.textContent = "Exportando playlists para rekordbox…";
+      if (autoCues) {
+        setLibScanning(true);
+        libSummary.textContent = "Analizando BPM y Hot Cues con librosa (la primera vez puede tardar; luego usa caché)…";
+      } else {
+        libSummary.textContent = "Exportando playlists para rekordbox…";
+      }
       try {
-        const res = await api.export_to_rekordbox(["m3u8", "xml"]);
+        const res = await api.export_to_rekordbox(["m3u8", "xml"], autoCues);
         if (res && res.ok) {
-          libSummary.textContent = `Exportado: ${res.track_count} temas · ${res.playlist_count} playlists en descargas/rekordbox.`;
+          let msg = `Exportado: ${res.track_count} temas · ${res.playlist_count} playlists en descargas/rekordbox.`;
+          if (autoCues) {
+            const st = res.cue_stats || {};
+            msg += ` Hot Cues: ${res.cues_count || 0} (${st.analyzed || 0} nuevas, ${st.cached || 0} en caché).`;
+          }
+          libSummary.textContent = msg;
         } else {
           libSummary.textContent = (res && res.error) || "Error al exportar a rekordbox.";
         }
       } finally {
+        if (autoCues) {
+          setLibScanning(false);
+          renderLibrary();
+        }
         btnLibExport.disabled = false;
       }
     });

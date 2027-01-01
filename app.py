@@ -754,11 +754,11 @@ class Api:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
-    def export_to_rekordbox(self, formatos: list[str] | None = None) -> dict:
-        """Exporta playlists ``.m3u8`` por género y/o ``rekordbox.xml``."""
+    def export_to_rekordbox(self, formatos: list[str] | None = None, auto_cues: bool = False) -> dict:
+        """Exporta playlists ``.m3u8`` por género y/o ``rekordbox.xml`` (opcional Hot Cues)."""
         try:
             elegidos = formatos if isinstance(formatos, list) and formatos else ("m3u8", "xml")
-            return exportar_rekordbox(self.output_dir, formatos=elegidos)
+            return exportar_rekordbox(self.output_dir, formatos=elegidos, auto_cues=bool(auto_cues))
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 

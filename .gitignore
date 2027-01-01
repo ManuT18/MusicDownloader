@@ -12,6 +12,7 @@ build/
 # Descargas y archivos temporales
 descargas/
 .prefs.json
+.hotcues.json
 *.db
 *.part
 *.ytdl
