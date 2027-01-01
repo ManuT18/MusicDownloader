@@ -39,6 +39,7 @@ from system_tools import (
     instalar_herramienta,
     validar_formato_calidad,
 )
+from updater import APP_VERSION, abrir_url_segura, verificar_actualizacion
 
 def resolver_directorios_app(
     *,
@@ -881,6 +882,7 @@ class Api:
             "max_hilos_ffmpeg": self.max_hilos_ffmpeg,
             "cpu_count": os.cpu_count() or 1,
             "presets": list(AUDIO_PRESETS),
+            "version": APP_VERSION,
         }
 
     def set_audio_format(self, audio_format: str, audio_quality: str) -> dict:
@@ -908,6 +910,14 @@ class Api:
     def install_tool(self, tool_id: str) -> dict:
         """Instala ``ffmpeg``, ``deno`` o ``node`` mediante ``winget`` (lista fija)."""
         return instalar_herramienta(tool_id)
+
+    def check_updates(self) -> dict:
+        """Consulta GitHub Releases para verificar si existe una versión más nueva."""
+        return verificar_actualizacion(APP_VERSION)
+
+    def open_release_url(self, url: str) -> dict:
+        """Abre la página de release en GitHub validando HTTPS y host."""
+        return abrir_url_segura(url)
 
     def get_theme(self) -> str:
         """Devuelve el tema guardado: ``'light'``, ``'dark'`` o ``''`` (según el sistema)."""

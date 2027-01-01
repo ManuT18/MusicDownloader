@@ -1279,6 +1279,34 @@
       border-color: var(--signal-hover);
     }
 
+    .update-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--signal);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .update-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border);
+      background: var(--panel);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    .update-badge--ok { color: var(--gold); }
+    .update-badge--new {
+      color: var(--signal);
+      border-color: var(--signal);
+    }
+
     @media (max-width: 480px) {
       .folder-row button { flex: 1 1 auto; }
       .settings-select { width: 100%; min-width: 0; }
@@ -1605,6 +1633,7 @@
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
           AJUSTES
+          <span id="update-dot" class="update-dot hidden" aria-label="Hay una actualización disponible"></span>
         </button>
         <button id="btn-theme" class="btn-theme" type="button" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema claro/oscuro">
           <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1640,6 +1669,13 @@
       <div class="folder-row">
         <span class="folder-label">SISTEMA</span>
         <div id="tools-strip" class="tools-strip"></div>
+      </div>
+      <div class="folder-row">
+        <span class="folder-label">VERSIÓN</span>
+        <span id="version-chip" class="chip-stat">v—</span>
+        <button id="btn-check-updates" class="btn-surface" type="button">BUSCAR UPDATES</button>
+        <span id="update-badge" class="update-badge hidden">AL DÍA</span>
+        <button id="btn-open-release" class="btn-primary hidden" type="button">VER RELEASE</button>
       </div>
       <p id="folder-status" class="folder-status" role="status" aria-live="polite">
         Las descargas, el historial y Mi Música usan esta configuración.
@@ -2187,6 +2223,7 @@
         }
       }
       refreshGenres();
+      checkUpdates({ silent: true });
     });
 
     // Form & Actions
@@ -2421,6 +2458,12 @@
     const formatSelect = document.getElementById("format-select");
     const threadsChip = document.getElementById("threads-chip");
     const toolsStrip = document.getElementById("tools-strip");
+    const versionChip = document.getElementById("version-chip");
+    const btnCheckUpdates = document.getElementById("btn-check-updates");
+    const updateBadge = document.getElementById("update-badge");
+    const btnOpenRelease = document.getElementById("btn-open-release");
+    const updateDot = document.getElementById("update-dot");
+    let latestReleaseUrl = "";
 
     function updateBrandMeta(fmt, qual) {
       const f = String(fmt || "mp3").toUpperCase();
@@ -2455,7 +2498,66 @@
         const cpuTxt = s.cpu_count ? ` · ${s.cpu_count} CPU` : "";
         threadsChip.textContent = `AUTO · ${s.max_hilos_red} RED / ${s.max_hilos_ffmpeg} FFMPEG${cpuTxt}`;
       }
+      if (s.version && versionChip) {
+        versionChip.textContent = `v${s.version}`;
+      }
     }
+
+    async function checkUpdates({ silent = false } = {}) {
+      const api = getApi();
+      if (!api || !api.check_updates) return;
+      if (!silent) {
+        btnCheckUpdates.disabled = true;
+        btnCheckUpdates.textContent = "BUSCANDO…";
+        setFolderMessage("Comprobando nuevas versiones en GitHub…");
+      }
+      try {
+        const res = await api.check_updates();
+        if (!res || !res.ok) {
+          if (!silent) {
+            setFolderMessage((res && res.error) || "No se pudo buscar actualizaciones.", true);
+          }
+          return;
+        }
+        if (res.current_version) versionChip.textContent = `v${res.current_version}`;
+        updateBadge.classList.remove("hidden", "update-badge--ok", "update-badge--new");
+        if (res.has_update) {
+          latestReleaseUrl = res.release_url || res.download_url || "";
+          updateBadge.textContent = `NUEVA v${res.latest_version}`;
+          updateBadge.classList.add("update-badge--new");
+          updateDot.classList.remove("hidden");
+          btnOpenRelease.classList.toggle("hidden", !latestReleaseUrl);
+          if (!silent) {
+            setFolderMessage(`Hay una versión nueva disponible: v${res.latest_version}.`);
+          }
+        } else {
+          latestReleaseUrl = "";
+          updateBadge.textContent = "AL DÍA";
+          updateBadge.classList.add("update-badge--ok");
+          updateDot.classList.add("hidden");
+          btnOpenRelease.classList.add("hidden");
+          if (!silent) {
+            setFolderMessage(`Tenés la última versión (v${res.current_version}).`);
+          }
+        }
+      } catch (_) {
+        if (!silent) setFolderMessage("No se pudo conectar con GitHub.", true);
+      } finally {
+        if (!silent) {
+          btnCheckUpdates.disabled = false;
+          btnCheckUpdates.textContent = "BUSCAR UPDATES";
+        }
+      }
+    }
+
+    btnCheckUpdates.addEventListener("click", () => checkUpdates({ silent: false }));
+
+    btnOpenRelease.addEventListener("click", async () => {
+      const api = getApi();
+      if (!api || !api.open_release_url || !latestReleaseUrl) return;
+      const res = await api.open_release_url(latestReleaseUrl);
+      if (res && !res.ok && res.error) setFolderMessage(res.error, true);
+    });
 
     async function installTool(key, label, btn) {
       const api = getApi();
