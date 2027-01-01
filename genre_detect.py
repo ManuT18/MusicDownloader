@@ -50,6 +50,10 @@ _KEYWORD_RULES: tuple[tuple[str, str], ...] = (
     ("latin pop", "Pop Latino"),
     ("reggaeton old school", "Reggaetón Old School"),
     ("reggaeton clasico", "Reggaetón Old School"),
+    ("reggaeton viejo", "Reggaetón Old School"),
+    ("reggaeton antiguo", "Reggaetón Old School"),
+    ("perreo viejo", "Reggaetón Old School"),
+    ("bailongo", "Bailongo y Fiesta"),
     ("cuarteto", "Cuarteto"),
     ("cumbia", "Cumbia"),
     ("rkt", "RKT y Turreo"),
@@ -178,16 +182,39 @@ def _resolver_por_artista(artist: str, indice: dict[str, str]) -> str:
     return ""
 
 
+def inferir_genero_playlist(
+    titulo: str = "",
+    tags_externos: Iterable[str] = (),
+    generos_existentes: Iterable[str] = (),
+) -> str:
+    """Infiere un género por defecto a partir del nombre o tags de una playlist."""
+    existentes_norm = {normalizar_texto(g): g for g in generos_existentes if g}
+    for candidate in (*tags_externos, titulo):
+        texto = str(candidate or "").strip()
+        if not texto:
+            continue
+        norm = normalizar_texto(texto)
+        if norm in _IGNORED_TAGS:
+            continue
+        if norm in existentes_norm:
+            return existentes_norm[norm]
+        por_regla = _coincide_reglas(texto, _KEYWORD_RULES)
+        if por_regla:
+            return por_regla
+    return ""
+
+
 def detectar_genero(
     *,
     artist: str = "",
     title: str = "",
     query: str = "",
     tags_externos: Iterable[str] = (),
+    playlist_hint: str = "",
     indice_artistas: dict[str, str] | None = None,
     generos_existentes: Iterable[str] = (),
 ) -> str:
-    """Infiere el género con prioridad: biblioteca local -> tags externos -> reglas título."""
+    """Infiere el género: biblioteca local -> tags track -> reglas título -> hint playlist."""
     indice = indice_artistas or {}
     art_cand = (artist or "").strip()
     tit_cand = (title or "").strip()
@@ -214,4 +241,10 @@ def detectar_genero(
             return por_regla
 
     texto_titulo = " ".join(x for x in (tit_cand, "" if es_url(query) else query) if x)
-    return _coincide_reglas(texto_titulo, _TITLE_RULES)
+    por_titulo = _coincide_reglas(texto_titulo, _TITLE_RULES)
+    if por_titulo:
+        return por_titulo
+
+    if playlist_hint:
+        return inferir_genero_playlist(playlist_hint, generos_existentes=generos_existentes)
+    return ""

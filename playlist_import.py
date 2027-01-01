@@ -209,6 +209,7 @@ def _resolver_deezer(info: dict, fetch_text: FetchTextFn) -> dict:
     allowed = {"api.deezer.com"}
     queries: list[str] = []
     title = "Deezer"
+    playlist_tags: list[str] = []
     current_url = api_url
     pages = 0
 
@@ -217,6 +218,13 @@ def _resolver_deezer(info: dict, fetch_text: FetchTextFn) -> dict:
             break
         raw = fetch_text(current_url, accept="application/json")
         payload = json.loads(raw)
+        if pages == 0 and isinstance(payload, dict):
+            raw_genres = (payload.get("genres") or {}).get("data") or []
+            playlist_tags = [
+                _limpiar_espacios(str(g.get("name") or ""))
+                for g in raw_genres
+                if isinstance(g, dict) and g.get("name")
+            ]
         page_queries, next_url, page_title = parsear_deezer_payload(payload, info["type"] if pages == 0 else "page")
         if pages == 0 and page_title:
             title = page_title
@@ -226,7 +234,7 @@ def _resolver_deezer(info: dict, fetch_text: FetchTextFn) -> dict:
 
     if not queries:
         raise ValueError("No se encontraron canciones en ese link de Deezer.")
-    return {"source": "deezer", "title": title, "queries": queries, "warning": ""}
+    return {"source": "deezer", "title": title, "queries": queries, "tags": playlist_tags, "warning": ""}
 
 
 def _resolver_spotify(info: dict, fetch_text: FetchTextFn) -> dict:

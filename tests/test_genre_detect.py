@@ -107,6 +107,40 @@ class TestGenreDetect(unittest.TestCase):
             self.assertEqual(captured["genero"], "")
             self.assertFalse(captured["has_resolver"])
 
+    def test_playlist_hint_fallback_and_set_missing_genres(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _crear_mp3(root / "Rock Nacional" / "Signos.mp3", artist="Soda Stereo", title="Signos", genre="Rock Nacional")
+            api = app.Api(root, max_hilos_red=1)
+
+            fake_playlist = {
+                "source": "ytdlp",
+                "title": "Tech House 2026 Mix",
+                "queries": ["Soda Stereo - De Música Ligera", "Artista Nuevo - Groove X"],
+                "tags": [],
+                "warning": "",
+            }
+            with (
+                patch.object(app, "es_url_expandible", return_value=True),
+                patch.object(app, "resolver_url_playlist", return_value=fake_playlist),
+            ):
+                res = api.add_songs("https://www.youtube.com/playlist?list=PL123")
+            self.assertEqual(res["added"], 2)
+            items = api.get_state()["items"]
+            # Biblioteca local manda sobre el título de la playlist
+            self.assertEqual(items[0]["genre"], "Rock Nacional")
+            # Artista nuevo hereda género inferido del título de la playlist
+            self.assertEqual(items[1]["genre"], "House y Tech House")
+
+            # Agregar una fila sin pista y probar asignación masiva
+            api.add_songs("Otro Nuevo - Sin Genero")
+            items = api.get_state()["items"]
+            self.assertEqual(items[2]["genre"], "")
+            bulk = api.set_missing_genres("Cumbia")
+            self.assertEqual(bulk, {"ok": True, "updated": 1, "genre": "Cumbia"})
+            self.assertEqual(api.get_state()["items"][0]["genre"], "Rock Nacional")
+            self.assertEqual(api.get_state()["items"][2]["genre"], "Cumbia")
+
 
 if __name__ == "__main__":
     unittest.main()

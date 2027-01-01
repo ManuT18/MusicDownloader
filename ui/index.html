@@ -1428,6 +1428,61 @@
       color: var(--muted);
     }
 
+    .queue-genre-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+    }
+
+    .queue-genre-label {
+      color: var(--warning);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .queue-genre-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .queue-genre-input {
+      width: 170px;
+      height: 30px;
+      padding: 0 9px;
+      border-radius: var(--radius-control);
+      border: 1px solid var(--border);
+      background: var(--input-bg);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      outline: none;
+    }
+
+    .queue-genre-input:focus {
+      border-color: var(--signal);
+      box-shadow: 0 0 0 1px var(--signal);
+    }
+
+    .queue-genre-bar button {
+      height: 30px;
+      padding: 0 12px;
+      font-size: 0.7rem;
+    }
+
+    @media (max-width: 480px) {
+      .queue-genre-controls, .queue-genre-input { width: 100%; }
+      .queue-genre-bar button { flex: 1 1 auto; }
+    }
+
     .queue-loading {
       min-height: 160px;
       height: 100%;
@@ -1649,6 +1704,14 @@
           <span>GÉNERO</span>
           <span>PROGRESO</span>
           <span aria-hidden="true"></span>
+        </div>
+        <div id="queue-genre-bar" class="queue-genre-bar hidden">
+          <span id="queue-missing-label" class="queue-genre-label">0 SIN GÉNERO</span>
+          <div class="queue-genre-controls">
+            <label class="sr-only" for="queue-bulk-genre">Género para filas sin género</label>
+            <input id="queue-bulk-genre" class="queue-genre-input" type="text" list="genre-list" maxlength="60" placeholder="GÉNERO PARA VACÍAS">
+            <button id="btn-queue-apply-missing" class="btn-surface" type="button">APLICAR</button>
+          </div>
         </div>
         <div class="queue-scroll">
           <div id="queue-loading" class="queue-loading hidden" role="status" aria-live="polite">
@@ -1959,6 +2022,7 @@
       btnCancel.classList.toggle("hidden", !state.running);
       btnCancel.disabled = false;
       btnClear.classList.toggle("hidden", state.running || clearable === 0);
+      updateMissingGenreBar();
 
       if (overrideSummary) {
         pendingNotice = "";
@@ -1977,7 +2041,21 @@
     const queueLoadingEl = document.getElementById("queue-loading");
     const queueLoadingTitle = document.getElementById("queue-loading-title");
     const queueLoadingSub = document.getElementById("queue-loading-sub");
+    const queueGenreBar = document.getElementById("queue-genre-bar");
+    const queueMissingLabel = document.getElementById("queue-missing-label");
+    const queueBulkGenre = document.getElementById("queue-bulk-genre");
+    const btnQueueApplyMissing = document.getElementById("btn-queue-apply-missing");
     let queueLoadingActive = false;
+
+    function updateMissingGenreBar() {
+      const missing = (state.items || []).filter(
+        (it) => ["pending", "error", "cancelled"].includes(it.state) && !String(it.genre || "").trim()
+      ).length;
+      queueGenreBar.classList.toggle("hidden", missing === 0);
+      if (missing > 0) {
+        queueMissingLabel.textContent = `${missing} SIN GÉNERO`;
+      }
+    }
 
     function setQueueLoading(active, title = "AGREGANDO A LA COLA…", sub = "Chequeando duplicados, tags y géneros…") {
       queueLoadingActive = Boolean(active);
@@ -2198,6 +2276,36 @@
       pendingNotice = "";
       const api = getApi();
       if (api) await api.clear_finished();
+    });
+
+    btnQueueApplyMissing.addEventListener("click", async () => {
+      const api = getApi();
+      const g = queueBulkGenre.value.trim();
+      if (!api || !api.set_missing_genres) return;
+      if (!g) {
+        queueBulkGenre.focus();
+        showNotice("Elegí o escribí un género para aplicar a las filas vacías.");
+        return;
+      }
+      btnQueueApplyMissing.disabled = true;
+      try {
+        const res = await api.set_missing_genres(g);
+        if (res && res.ok) {
+          queueBulkGenre.value = "";
+          showNotice(`Género aplicado: ${res.genre} en ${res.updated} fila(s).`);
+        } else if (res && res.error) {
+          showNotice(res.error);
+        }
+      } finally {
+        btnQueueApplyMissing.disabled = false;
+      }
+    });
+
+    queueBulkGenre.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        btnQueueApplyMissing.click();
+      }
     });
 
     btnFolder.addEventListener("click", async () => {

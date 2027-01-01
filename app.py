@@ -287,6 +287,8 @@ class Api:
             if not genre:
                 genre = detectar_genero(
                     query=query,
+                    tags_externos=entry.get("tags") or (),
+                    playlist_hint=str(entry.get("playlist_hint") or ""),
                     indice_artistas=artist_index,
                     generos_existentes=generos_existentes,
                 )
@@ -364,8 +366,15 @@ class Api:
                 continue
             try:
                 resolved = resolver_url_playlist(line)
+                pl_hint = "" if clean_genre else str(resolved.get("title") or "")
+                pl_tags = () if clean_genre else tuple(resolved.get("tags") or ())
                 for q in resolved.get("queries") or []:
-                    entries.append({"query": q, "genre": clean_genre})
+                    entries.append({
+                        "query": q,
+                        "genre": clean_genre,
+                        "playlist_hint": pl_hint,
+                        "tags": pl_tags,
+                    })
                 if resolved.get("warning"):
                     warnings.append(str(resolved["warning"]))
             except Exception as exc:
@@ -404,6 +413,21 @@ class Api:
             copy_item = dict(item)
         self._emit_event({"type": "item", "item": copy_item})
         return {"ok": True, "genre": clean_genre}
+
+    def set_missing_genres(self, genre: str) -> dict:
+        """Asigna un género a todas las filas editables que están sin género."""
+        clean_genre = str(genre or "").strip()[:60]
+        if not clean_genre:
+            return {"ok": False, "error": "Elegí o escribí un género para aplicar."}
+        updated = 0
+        with self._lock:
+            for item in self._items.values():
+                if item["state"] in _RUNNABLE_STATES and not str(item.get("genre") or "").strip():
+                    item["genre"] = clean_genre
+                    item["genre_manual"] = True
+                    updated += 1
+        self._emit_event({"type": "snapshot", **self._snapshot()})
+        return {"ok": True, "updated": updated, "genre": clean_genre}
 
     def _agregar_resultado_csv(self, parsed: dict) -> dict:
         entries = parsed.get("entries") or [{"query": q, "genre": ""} for q in parsed.get("queries", [])]
